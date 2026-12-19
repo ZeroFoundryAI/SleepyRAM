@@ -1,8 +1,8 @@
 @echo off
 cd /d "%~dp0"
 if exist ".venv\Scripts\python.exe" (
-    ".venv\Scripts\python.exe" -m pcguvnah
+    ".venv\Scripts\python.exe" -m sleepyram
 ) else (
-    python -m pcguvnah
+    python -m sleepyram
 )
 if errorlevel 1 pause

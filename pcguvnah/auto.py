@@ -11,6 +11,7 @@ import time
 
 import psutil
 
+from . import sleepy
 from .advisor import codex, numeric
 from .policy import capacity
 from .priority import CATEGORIES, Demand, focus, activity_names, GAME_BACKGROUND
@@ -26,6 +27,58 @@ INTERVAL = 0.75
 COOLDOWN = 15 * 60
 LIMIT = 6
 MODES = ("balanced", "focus")
+FOCUS_ACTIVITIES = {"creative", "games", "meeting", "graphics"}
+NAP_COOLDOWN = 300
+NAP_MIN_IDLE = 60
+
+
+class SleepyBridge:
+    """Follow Auto's hysteretic RAM hold and publish only policy changes."""
+
+    def __init__(self):
+        self.low_samples = 0
+        self.napped = False
+        self.next_nap = 0
+        self.priority = "normal"
+        self.retry_policy = 0
+
+    def step(self, now, low_ram, kind, mode, gaming, pinned):
+        focus = mode == "focus" or kind in FOCUS_ACTIVITIES
+        desired = "below_normal" if gaming or pinned or focus else "normal"
+        if desired != self.priority and now >= self.retry_policy:
+            try:
+                if desired == "normal":
+                    sleepy.set_wake_policy("normal", "Focus ended")
+                else:
+                    sleepy.set_wake_policy(desired, "Auto focus", owner_pid=os.getpid())
+            except Exception:  # A rejected state directory must not stop Auto.
+                self.retry_policy = now + 5
+            else:
+                self.priority = desired
+                self.retry_policy = 0
+
+        if not low_ram:
+            self.low_samples = 0
+            self.napped = False
+            return
+        self.low_samples += 1
+        if self.low_samples >= 3 and not self.napped and now >= self.next_nap:
+            try:
+                sleepy.request_nap("RAM pressure", NAP_MIN_IDLE)
+            except Exception:
+                self.next_nap = now + 10
+            else:
+                self.napped = True
+                self.next_nap = now + NAP_COOLDOWN
+
+    def close(self):
+        if self.priority != "normal":
+            try:
+                sleepy.set_wake_policy("normal", "Auto stopped")
+            except Exception:
+                pass  # The priority helper and the watcher must still close.
+            else:
+                self.priority = "normal"
 
 
 def store(name, data):
@@ -209,12 +262,7 @@ class Regulator:
         )
         floor = 4096 if game else 2048
         self.ram_low = active and state["free"] < floor + (512 if self.ram_low else 0)
-        focus_mode = mode == "focus" or kind in {
-            "creative",
-            "games",
-            "meeting",
-            "graphics",
-        }
+        focus_mode = mode == "focus" or kind in FOCUS_ACTIVITIES
         high = state["cpu"] >= (40 if game else 50 if focus_mode else 65)
         contested = bool(load and load[0][0] >= 18 and state["cpu"] >= 40)
         self.streak = self.streak + 1 if active and (high or contested) else 0
@@ -357,6 +405,7 @@ def observe():
         except OSError:
             return
         guard = Guard()
+        bridge = SleepyBridge()
         selector = Selector()
         manual_game = Selector(GAME_CHANNEL)
         protection = mark(os.getpid())
@@ -454,6 +503,9 @@ def observe():
                 if gaming or selected:
                     choice = "focus"
                 limits, targets = engine.step(kind, s, load, choice, gaming)
+                bridge.step(
+                    started, limits["protect_ram"], kind, choice, gaming, bool(selected)
+                )
                 targets = background.pick(
                     started, foreground_game, load, names, targets
                 )
@@ -619,6 +671,7 @@ def observe():
                         retry_at = started + 10 * failures
                 selector.wait(started, hwnd, INTERVAL if active else 2)
         finally:
+            bridge.close()
             unmark(protection)
             selector.view.close()
             manual_game.view.close()
@@ -632,7 +685,13 @@ def configure(mode):
     if mode not in ("off", "local", "codex"):
         raise ValueError("Unknown mode")
     store("regulation.json", dict(mode=mode))
-    if mode != "off":
+    if mode == "off":
+        # Stop also works if no watcher survived to run its finally block.
+        try:
+            sleepy.set_wake_policy("normal", "Stop and restore")
+        except Exception as exc:
+            raise RuntimeError("Auto off. Unable to reset SleepyRAM priority.") from exc
+    else:
         spawn("pcguvnah.auto")
 
 

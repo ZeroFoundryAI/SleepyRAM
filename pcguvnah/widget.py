@@ -5,7 +5,8 @@ import time
 import tkinter as tk
 from tkinter import font
 
-from .auto import spawn, preference, resume, store
+from . import sleepy
+from .auto import NAP_MIN_IDLE, spawn, preference, resume, store
 from .signals import home, read, live
 from .target import candidates, choose, choose_game
 from .priority import mark, unmark
@@ -18,7 +19,32 @@ SOFT = "#a6bbcd"
 WHITE = "#f2f7fc"
 GOLD = "#ffc277"
 WIDTH = 352
-HEIGHT = 332
+HEIGHT = 392
+
+
+def set_window_icon(root):
+    """Use the bundled Windows icon for this window and its child dialogs."""
+    if os.name == "nt":
+        try:
+            root.iconbitmap(default=os.path.join(os.path.dirname(__file__), "sleepyram.ico"))
+        except tk.TclError:
+            pass  # Keep the system icon on Tk builds without ICO support.
+
+
+def sleepy_summary():
+    try:
+        row = sleepy.status()
+    except Exception:  # Keep the monitor usable if the state directory is unsafe.
+        return "Status unavailable"
+    try:
+        awake, asleep, rss = row["awake"], row["asleep"], row["rss_bytes_awake"]
+        if any(type(n) is not int or n < 0 for n in (awake, asleep, rss)):
+            return "Status unavailable"
+        if not awake and not asleep:
+            return "No tool servers connected"
+        return f"{awake} awake · {asleep} asleep · {rss / 2**20:.1f} MiB"
+    except (TypeError, KeyError, OverflowError):
+        return "Status unavailable"
 
 
 def settings():
@@ -84,7 +110,8 @@ class Widget:
     def __init__(self, root):
         self.root = root
         root.withdraw()
-        root.title("PCGuvnah Monitor")
+        root.title("SleepyRAM")
+        set_window_icon(root)
         root.overrideredirect(True)
         root.configure(bg=BG)
         self.config = settings()
@@ -104,6 +131,10 @@ class Widget:
         self.fonts = {}
         self.next_retry = time.monotonic() + 15
         self.last_frame = None
+        self.sleepy_text = "Checking tool servers…"
+        self.next_sleepy = 0
+        self.nap_until = 0
+        self.nap_note = ""
         self.dashboard = None
         self.picker = None
         self.place(
@@ -154,6 +185,18 @@ class Widget:
         self.place(self.x, self.y)
         self.draw(live())
 
+    def nap_now(self):
+        now = time.monotonic()
+        if now < self.nap_until:
+            return
+        try:
+            sleepy.request_nap("Widget", NAP_MIN_IDLE)
+            self.nap_note = "Requested"
+        except Exception:
+            self.nap_note = "Try again"
+        self.nap_until = now + 5
+        self.draw(live())
+
     def open_app(self):
         if self.dashboard is None or self.dashboard.poll() is not None:
             self.dashboard = spawn("pcguvnah")
@@ -169,7 +212,7 @@ class Widget:
             except (ValueError, OSError, RuntimeError):
                 pass
         win = self.picker = tk.Toplevel(self.root, bg=BG, padx=16, pady=14)
-        win.title("PCGuvnah  /  Choose task")
+        win.title("SleepyRAM / Choose task")
         win.attributes("-topmost", self.pin)
         tk.Label(
             win,
@@ -305,7 +348,7 @@ class Widget:
         self.buttons = []
         c = MINT if s else GOLD
         self.box(0, 0, WIDTH, 3, c)
-        self.text(16, 24, "PCGuvnah", 16, WHITE, True)
+        self.text(16, 24, "SleepyRAM", 16, WHITE, True)
         self.text(
             115,
             25,
@@ -403,22 +446,26 @@ class Widget:
                 self.box(26 + 10 * i, 215 - h, 7, h, MINT)
         self.text(16, 245, work(s), 13, WHITE, True)
         self.text(16, 268, queue(s), 12, SOFT)
-        self.button(16, 292, 102, "Dashboard", self.open_app)
-        self.button(125, 292, 93, "Less  −" if self.more else "Details  +", self.expand)
+        self.box(16, 287, 319, 1, PANEL)
+        self.text(16, 304, "SleepyRAM", 13, MINT, True)
+        self.text(16, 326, self.sleepy_text, 12, WHITE, limit=218)
+        self.button(240, 302, 95, self.nap_note or "Nap now", self.nap_now)
+        self.button(16, 352, 102, "Dashboard", self.open_app)
+        self.button(125, 352, 93, "Less  −" if self.more else "Details  +", self.expand)
         if s.get("can_select"):
             self.button(
                 225,
-                292,
+                352,
                 110,
                 "Follow active" if s.get("pinned") else "Choose task",
                 self.choose_task,
             )
         else:
-            self.text(229, 305, "Drag to move", 12, SOFT)
+            self.text(229, 365, "Drag to move", 12, SOFT)
         if self.more:
             self.text(
                 16,
-                345,
+                405,
                 f"Queue reserve   {s.get('reserve', 0)} slots   /   GPU {'held' if s.get('protect_gpu') else 'open'}",
                 12,
                 BLUE,
@@ -427,7 +474,7 @@ class Widget:
             if frames:
                 self.text(
                     16,
-                    367,
+                    427,
                     f"{frames['over']}/{frames['windows']} >120 FPS  ·  {frames['hitches']} >33.3 ms  ·  max {frames['worst']} ms",
                     12,
                     WHITE,
@@ -435,7 +482,7 @@ class Widget:
             else:
                 self.text(
                     16,
-                    367,
+                    427,
                     f"{s.get('samples', 0)} samples   ·   {s.get('busy_workers', 0)} busy workers",
                     12,
                     WHITE,
@@ -443,14 +490,14 @@ class Widget:
             io = s.get("io") or {}
             self.text(
                 16,
-                389,
+                449,
                 f"Disk {io.get('disk_mib', '—')} MiB/s   ·   Network {io.get('net_mib', '—')} MiB/s",
                 12,
                 WHITE,
             )
             self.text(
                 16,
-                411,
+                471,
                 f"{s.get('pressure') or 'No sustained issue'}   ·   Codex {s.get('ai', 'off')}",
                 12,
                 GOLD if s.get("pressure") else BLUE,
@@ -460,7 +507,7 @@ class Widget:
             if report.get("priority"):
                 self.text(
                     16,
-                    440,
+                    500,
                     f"GAME {report['priority']}  ·  Peak↓ CPU {report.get('peak_lowered', 0)}  RAM {report.get('peak_memory_hints', 0)}  Eco {report.get('peak_eco', 0)}",
                     12,
                     BLUE,
@@ -469,7 +516,7 @@ class Widget:
             for i, e in enumerate(s.get("events", [])[: 4 - offset]):
                 self.text(
                     16,
-                    440 + (i + offset) * 22,
+                    500 + (i + offset) * 22,
                     time.strftime("%H:%M", time.localtime(e["at"])) + "   " + e["text"],
                     12,
                     SOFT,
@@ -489,7 +536,15 @@ class Widget:
             if self.root.state() == "withdrawn":
                 self.root.attributes("-topmost", self.pin)
                 self.root.deiconify()
-            if self.last_frame != s.get("time") or not s:
+            now = time.monotonic()
+            refresh = now >= self.next_sleepy
+            if refresh:
+                self.sleepy_text = sleepy_summary()
+                self.next_sleepy = now + 3
+            if self.nap_note and now >= self.nap_until:
+                self.nap_note = ""
+                refresh = True
+            if refresh or self.last_frame != s.get("time") or not s:
                 self.draw(s)
                 self.last_frame = s.get("time")
         self.root.after(500, self.tick)

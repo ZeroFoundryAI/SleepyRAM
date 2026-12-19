@@ -6,7 +6,9 @@ import sys
 
 
 ALLOWED = re.compile(
-    r"(?:LICENSE|README\.md|PRIVACY\.md|BENCHMARK\.md|\.gitignore|\.gitattributes|Launch\.cmd|requirements\.txt|pcguvnah/[a-z_]+\.py|tests/test_[a-z_]+\.py|examples/demo\.json)"
+    r"(?:LICENSE|README\.md|PRIVACY\.md|BENCHMARK\.md|\.gitignore|\.gitattributes|Launch\.cmd|requirements\.txt"
+    r"|pcguvnah/(?:sleepy/)?[a-z_]+\.py|sleepyram/[a-z_]+\.py|pcguvnah/sleepyram\.ico|pcguvnah/art/[a-z0-9-]+\.png|tests/test_[a-z_]+\.py|examples/demo\.json"
+    r"|docs/agents\.(?:json|md)|tests/sleepy_fixtures/fake_server\.py)"
 )
 BLOCKED = [
     r"[\w.+-]+@[\w.-]+\.[a-z]{2,}",
@@ -40,6 +42,25 @@ def inspect_text(content):
             )
 
 
+def inspect_image(path, content):
+    """Images ship only as pixels: PNGs without text or metadata chunks, small icons."""
+    if len(content) > 512 * 1024:
+        raise ValueError("oversized image")
+    if path.endswith(".ico"):
+        if content[:4] != b"\0\0\1\0":
+            raise ValueError("not an icon")
+        return
+    if content[:8] != b"\x89PNG\r\n\x1a\n":
+        raise ValueError("not a PNG")
+    at = 8
+    while at < len(content):
+        size = int.from_bytes(content[at:at + 4], "big")
+        kind = content[at + 4:at + 8]
+        if kind not in (b"IHDR", b"PLTE", b"IDAT", b"IEND", b"tRNS"):
+            raise ValueError("image carries a %s chunk" % kind.decode("latin-1"))
+        at += 12 + size
+
+
 def check_tree(tree, seen):
     for line in git("ls-tree", "-rz", tree).split(b"\0"):
         if not line:
@@ -52,7 +73,11 @@ def check_tree(tree, seen):
         if oid in seen:
             continue
         try:
-            inspect_text(git("cat-file", "blob", oid))
+            blob = git("cat-file", "blob", oid)
+            if path.endswith((".png", ".ico")):
+                inspect_image(path, blob)
+            else:
+                inspect_text(blob)
         except ValueError as e:
             raise ValueError(f"{path}: {e}") from None
         seen.add(oid)
@@ -67,7 +92,10 @@ def check(ref="HEAD"):
         for name, mail in ((author, email), (committer, address)):
             if (
                 name != b"ZeroFoundryAI"
-                or mail.lower() != b"zerofoundryai" + b"@users.noreply.github.com"
+                or mail.lower() not in {
+                    prefix + b"zerofoundryai" + b"@users.noreply.github.com"
+                    for prefix in (b"", b"364682580+")
+                }
             ):
                 raise ValueError("Unexpected commit identity")
         inspect_text(msg)

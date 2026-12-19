@@ -5,6 +5,10 @@ from pathlib import Path
 
 
 def main():
+    if sys.argv[1:2] == ["sleepy"]:
+        from .sleepy.cli import main as sleepy_main
+
+        sys.exit(sleepy_main(sys.argv[2:]))
     parser = argparse.ArgumentParser(
         description="PCGuvnah • Active resource switcher for Windows with optional AI backup from Codex"
     )
@@ -16,6 +20,10 @@ def main():
         "mode", choices=("codex", "local", "off", "status"), nargs="?", default="status"
     )
     commands.add_parser("widget", help="Show the desktop widget")
+    commands.add_parser(
+        "sleepy",
+        help="SleepyRAM: AI tool servers start on first use and sleep when idle",
+    )
     focus = commands.add_parser(
         "focus", help="Select a local window owner or worker until it exits"
     )

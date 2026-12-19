@@ -6,6 +6,16 @@ The dashboard displays process names, memory, CPU and drive information. The fol
 
 The app has no analytics or automatic publishing. Local plan execution writes action codes, job numbers, hold reasons, exit status and duration under the PCGuvnah folder in local application data. The action file rotates at the start of a run after crossing 1 MiB. Learning optionally saves numeric memory peaks by broad job category in history.json. Close the app before removing that history to reset estimates. Your own jobs can write output or contact external services. Keep their console output private.
 
+## How the sleeping works
+
+Scan and plan read local agent settings. These files can include credentials, commands, project paths and approval rules. Refresh starts selected servers under your account. A server can use its environment, write files, download dependencies or make network calls. Wrapping a server does not restrict its permissions. Avoid refresh on untrusted projects.
+
+On Windows the default directory is `%LOCALAPPDATA%/SleepyRAM`. Other hosts use `$XDG_STATE_HOME/sleepyram` or `~/.local/state/sleepyram`. An install from before the rename keeps its `PCGuvnah/sleepy` directory. A custom `SLEEPY_RAM_HOME` changes the directory. Keep it private to one user and out of shared or synced folders. It can contain executable gateway code, saved tool descriptions, resource and prompt metadata, restore records, measurement reports and complete configuration backups. **Backups can contain every secret in the original file.** Treat arguments, server descriptions, errors and diagnostic output as sensitive too.
+
+Gateway status includes agent and server labels, process IDs, activity, timing and memory. The widget displays totals. The controller writes a reason and idle threshold for nap requests and a priority and reason for wake policy. These controls apply across gateways using the same directory. Other processes with write access can influence them. No tool arguments or results are needed by the controller or its Codex advisor.
+
+Measurement examines local process command lines to match launches. Review reports locally. Never send raw settings, logs, backups or the state directory for support. Restore and verify every changed profile before removing gateway files or the Python environment. Restoring a launcher does not erase saved copies.
+
 ## Session controller
 
 Automatic regulation is off on a fresh install. Local only performs no model calls. When enabled, the controller uses foreground process identity, ownership and session checks, time since last input, process CPU time and priority. It never reads window titles, documents, keystrokes, browser addresses or command lines for activity detection. Matching uses executable names, not a verified publisher identity. Process IDs and creation times used for restoration are transient. No process list is stored in the controller files.
@@ -24,7 +34,7 @@ The desktop widget uses the same local heartbeat. The controller includes the la
 
 Choosing **Ask Codex** or running `advise` sends a request to OpenAI via your locally authenticated Codex CLI. The app supplies a fixed instruction, CPU use and slot count, available and total RAM, GPU utilization, temperature and free and total VRAM if available, RAM and VRAM reserves, the requested thread and memory amounts, and the local verdict with its reason. It excludes process names, folder and drive data, job arguments, account identifiers, hardware serials, logs and chat history.
 
-The CLI manages authentication and its own environment and service metadata. PCGuvnah uses an ephemeral read-only session in a temporary folder with user configuration ignored, web search off and shell, plugin, hook, app and memory features disabled. The temporary schema contains only the expected response structure and decision. PCGuvnah does not save prompts or responses to its action history. Ephemeral mode is not a guarantee of zero service-side retention. Only use the advisor if you accept your account's data controls. Advice cannot start jobs or change policy.
+The CLI manages authentication and its own environment and service metadata. Guvnah uses an ephemeral read-only session in a temporary folder with user configuration ignored, web search off and shell, plugin, hook, app and memory features disabled. The temporary schema contains only the expected response structure and decision. Guvnah does not save prompts or responses to its action history. Ephemeral mode is not a guarantee of zero service-side retention. Only use the advisor if you accept your account's data controls. Advice cannot start jobs or change policy.
 
 ## Agent access
 

@@ -1,0 +1,1605 @@
+{
+  "schema_version": 1,
+  "checked": "2026-12-18",
+  "scope": "Official configuration reference. User paths use registry templates. Project paths are relative to a trusted workspace. Empty paths or null fields mean unspecified. Restart* is a conservative fallback. Manual records deliberately omit scan targets where the file has another owner or an incompatible format.",
+  "agents": [
+    {
+      "id": "claude-code",
+      "name": "Claude Code",
+      "paths": {
+        "all": [
+          "~/.claude.json"
+        ]
+      },
+      "project": [
+        ".mcp.json"
+      ],
+      "fmt": "json",
+      "containers": [
+        [
+          "mcpServers"
+        ],
+        [
+          "projects",
+          "*",
+          "mcpServers"
+        ]
+      ],
+      "shape": "map",
+      "stdio": {
+        "command": "command",
+        "args": "args",
+        "env": "env",
+        "type": "type=stdio or omitted",
+        "disabled": null,
+        "env_references": "${VAR} or ${VAR:-default} in .mcp.json"
+      },
+      "reload": "Restart*",
+      "note": "The private local scope lives under the projects map in the user file. Shared project entries require trust. Plugin files have a separate lifecycle.",
+      "manual": false,
+      "docs": "https://code.claude.com/docs/en/mcp",
+      "sources": [
+        "https://code.claude.com/docs/en/mcp"
+      ],
+      "sleepy": {
+        "paths": {
+          "all": [
+            "~/.claude.json"
+          ]
+        },
+        "fmt": "json",
+        "containers": [
+          [
+            "mcpServers"
+          ],
+          [
+            "projects",
+            "*",
+            "mcpServers"
+          ]
+        ],
+        "style": "standard",
+        "manual": false
+      }
+    },
+    {
+      "id": "claude-desktop",
+      "name": "Claude Desktop",
+      "paths": {
+        "all": [
+          "{appcfg}/Claude/claude_desktop_config.json"
+        ]
+      },
+      "project": [],
+      "fmt": "json",
+      "containers": [
+        [
+          "mcpServers"
+        ]
+      ],
+      "shape": "map",
+      "stdio": {
+        "command": "command",
+        "args": "args",
+        "env": "env",
+        "type": "implicit",
+        "disabled": null,
+        "env_references": null
+      },
+      "reload": "Quit completely and reopen.",
+      "note": "Use Settings → Developer → Edit Config. Confirm the path in packaged installs. The official MCP client guide gives all three paths.",
+      "manual": false,
+      "docs": "https://modelcontextprotocol.io/docs/develop/connect-local-servers",
+      "sources": [
+        "https://modelcontextprotocol.io/docs/develop/connect-local-servers",
+        "https://raw.githubusercontent.com/microsoft/vscode-docs/main/docs/agents/reference/mcp-configuration.md"
+      ],
+      "sleepy": {
+        "paths": {
+          "all": [
+            "{appcfg}/Claude/claude_desktop_config.json"
+          ]
+        },
+        "fmt": "json",
+        "containers": [
+          [
+            "mcpServers"
+          ]
+        ],
+        "style": "standard",
+        "manual": false
+      }
+    },
+    {
+      "id": "codex",
+      "name": "OpenAI Codex CLI, IDE and app",
+      "paths": {
+        "all": [
+          "{codex_home}/config.toml"
+        ]
+      },
+      "project": [
+        ".codex/config.toml"
+      ],
+      "fmt": "toml",
+      "containers": [
+        [
+          "mcp_servers"
+        ]
+      ],
+      "shape": "map",
+      "stdio": {
+        "command": "command",
+        "args": "args",
+        "env": "env + env_vars",
+        "type": "implicit",
+        "disabled": "enabled=false",
+        "env_references": "env_vars allowlists variable names. No documented shell expansion in env."
+      },
+      "reload": "Restart*",
+      "note": "Trusted project layers only. Respect the effective Codex home and selected local environment. A URL entry is remote. Treat tool-level allow and deny lists separately.",
+      "manual": false,
+      "docs": "https://developers.openai.com/codex/config-basic/",
+      "sources": [
+        "https://developers.openai.com/codex/config-basic/",
+        "https://developers.openai.com/codex/config-reference/",
+        "https://developers.openai.com/codex/mcp/"
+      ],
+      "sleepy": {
+        "paths": {
+          "all": [
+            "{codex_home}/config.toml"
+          ]
+        },
+        "fmt": "toml",
+        "containers": [
+          [
+            "mcp_servers"
+          ]
+        ],
+        "style": "codex",
+        "manual": false
+      }
+    },
+    {
+      "id": "cursor",
+      "name": "Cursor IDE and CLI / Grok Build Agents Window",
+      "paths": {
+        "all": [
+          "~/.cursor/mcp.json"
+        ]
+      },
+      "project": [
+        ".cursor/mcp.json"
+      ],
+      "fmt": "json",
+      "containers": [
+        [
+          "mcpServers"
+        ]
+      ],
+      "shape": "map",
+      "stdio": {
+        "command": "command",
+        "args": "args",
+        "env": "env",
+        "type": "type=stdio in the current Agents Window",
+        "disabled": null,
+        "env_references": "${env:NAME}, ${workspaceFolder} and other documented variables. envFile is also supported for stdio."
+      },
+      "reload": "Restart Grok Build after file edits. Restart* for legacy Cursor.",
+      "note": "The current Agents Window uses the Cursor paths. Older examples omit type. Preserve the launch shape and envFile. Hosted agents have separate settings.",
+      "manual": false,
+      "docs": "https://docs.grok.com/build/agents-window/mcp",
+      "sources": [
+        "https://docs.grok.com/build/agents-window/mcp",
+        "https://cursor.com/guides/coding-agent-mcp",
+        "https://raw.githubusercontent.com/microsoft/vscode-docs/main/docs/agents/reference/mcp-configuration.md"
+      ],
+      "sleepy": {
+        "paths": {
+          "all": [
+            "~/.cursor/mcp.json"
+          ]
+        },
+        "fmt": "json",
+        "containers": [
+          [
+            "mcpServers"
+          ]
+        ],
+        "style": "standard",
+        "manual": false
+      }
+    },
+    {
+      "id": "grok",
+      "name": "Grok Build Terminal UI",
+      "paths": {
+        "all": [
+          "~/.grok/config.toml"
+        ]
+      },
+      "project": [
+        ".grok/config.toml"
+      ],
+      "fmt": "toml",
+      "containers": [
+        [
+          "mcp_servers"
+        ]
+      ],
+      "shape": "map",
+      "stdio": {
+        "command": "command",
+        "args": "args",
+        "env": "env",
+        "type": "implicit",
+        "disabled": "Toggle in /mcps. File field unspecified.",
+        "env_references": "${VAR} and ${VAR:-default} in env, command and args"
+      },
+      "reload": "Open /mcps and press r to refresh after edits.",
+      "note": "Project files are read up to the Git root. A project definition replaces the same user key. The TUI can also import Cursor files. Give each shared definition one owner.",
+      "manual": false,
+      "docs": "https://docs.grok.com/build/features/mcp-servers",
+      "sources": [
+        "https://docs.grok.com/build/features/mcp-servers",
+        "https://docs.grok.com/build/agents-window/mcp"
+      ],
+      "sleepy": {
+        "paths": {
+          "all": [
+            "~/.grok/config.toml"
+          ]
+        },
+        "fmt": "toml",
+        "containers": [
+          [
+            "mcp_servers"
+          ]
+        ],
+        "style": "codex",
+        "manual": false
+      }
+    },
+    {
+      "id": "windsurf",
+      "name": "Windsurf Cascade (legacy)",
+      "paths": {
+        "all": [
+          "~/.codeium/windsurf/mcp_config.json"
+        ]
+      },
+      "project": [],
+      "fmt": "json",
+      "containers": [
+        [
+          "mcpServers"
+        ]
+      ],
+      "shape": "map",
+      "stdio": {
+        "command": "command",
+        "args": "args",
+        "env": "env",
+        "type": "type=stdio or omitted",
+        "disabled": "disabled=true",
+        "env_references": null
+      },
+      "reload": "Restart*",
+      "note": "Microsoft documents the discovery path and AWS publishes the local entries. The current vendor guide describes Devin Local separately. Confirm the Cascade file in the installed build.",
+      "manual": false,
+      "docs": "https://raw.githubusercontent.com/microsoft/vscode-docs/main/docs/agents/reference/mcp-configuration.md",
+      "sources": [
+        "https://raw.githubusercontent.com/microsoft/vscode-docs/main/docs/agents/reference/mcp-configuration.md",
+        "https://raw.githubusercontent.com/awslabs/mcp/main/README.md",
+        "https://docs.devin.ai/desktop/devin-local/customizations"
+      ],
+      "sleepy": {
+        "paths": {
+          "all": [
+            "~/.codeium/windsurf/mcp_config.json"
+          ]
+        },
+        "fmt": "json",
+        "containers": [
+          [
+            "mcpServers"
+          ]
+        ],
+        "style": "standard",
+        "manual": false
+      }
+    },
+    {
+      "id": "vscode",
+      "name": "VS Code / GitHub Copilot, editor-managed",
+      "paths": {
+        "all": [
+          "{appcfg}/Code/User/mcp.json"
+        ]
+      },
+      "project": [
+        ".vscode/mcp.json"
+      ],
+      "fmt": "jsonc",
+      "containers": [
+        [
+          "servers"
+        ]
+      ],
+      "shape": "map",
+      "stdio": {
+        "command": "command",
+        "args": "args",
+        "env": "env",
+        "type": "type=stdio",
+        "disabled": null,
+        "env_references": "${env:NAME}, ${input:id}, envFile"
+      },
+      "reload": "Restart the server from the editor after edits.*",
+      "note": "Default profile. Named profiles can use User/profiles/<id>/mcp.json. Editor forwarding has restrictions. Resolve the active profile in the editor.",
+      "manual": false,
+      "docs": "https://code.visualstudio.com/docs/agents/reference/mcp-configuration",
+      "sources": [
+        "https://code.visualstudio.com/docs/agents/reference/mcp-configuration",
+        "https://raw.githubusercontent.com/microsoft/vscode-docs/main/docs/agents/reference/mcp-configuration.md",
+        "https://code.visualstudio.com/docs/configure/settings"
+      ],
+      "sleepy": {
+        "paths": {
+          "all": [
+            "{appcfg}/Code/User/mcp.json"
+          ]
+        },
+        "fmt": "jsonc",
+        "containers": [
+          [
+            "servers"
+          ]
+        ],
+        "style": "vscode",
+        "manual": false
+      }
+    },
+    {
+      "id": "vscode-insiders",
+      "name": "VS Code Insiders, editor-managed",
+      "paths": {
+        "all": [
+          "{appcfg}/Code - Insiders/User/mcp.json"
+        ]
+      },
+      "project": [
+        ".vscode/mcp.json"
+      ],
+      "fmt": "jsonc",
+      "containers": [
+        [
+          "servers"
+        ]
+      ],
+      "shape": "map",
+      "stdio": {
+        "command": "command",
+        "args": "args",
+        "env": "env",
+        "type": "type=stdio",
+        "disabled": null,
+        "env_references": "${env:NAME}, ${input:id}, envFile"
+      },
+      "reload": "Restart the server from the editor after edits.*",
+      "note": "Derived default for the Insiders user-data folder. Verify via MCP: Open User Configuration. Custom user-data and remote profiles differ.",
+      "manual": false,
+      "docs": "https://raw.githubusercontent.com/microsoft/vscode-docs/main/docs/agents/reference/mcp-configuration.md",
+      "sources": [
+        "https://raw.githubusercontent.com/microsoft/vscode-docs/main/docs/agents/reference/mcp-configuration.md",
+        "https://code.visualstudio.com/docs/configure/settings"
+      ],
+      "sleepy": {
+        "paths": {
+          "all": [
+            "{appcfg}/Code - Insiders/User/mcp.json"
+          ]
+        },
+        "fmt": "jsonc",
+        "containers": [
+          [
+            "servers"
+          ]
+        ],
+        "style": "vscode",
+        "manual": false
+      }
+    },
+    {
+      "id": "vscode-copilot",
+      "name": "VS Code, native Copilot harness",
+      "paths": {
+        "all": [
+          "~/.copilot/mcp-config.json"
+        ]
+      },
+      "project": [
+        ".mcp.json"
+      ],
+      "fmt": "json",
+      "containers": [
+        [
+          "mcpServers"
+        ]
+      ],
+      "shape": "map",
+      "stdio": {
+        "command": "command",
+        "args": "args",
+        "env": "env",
+        "type": "type=stdio",
+        "disabled": null,
+        "env_references": "${NAME} or ${NAME:-default}"
+      },
+      "reload": "Start a new Copilot session.*",
+      "note": "Same user file as Copilot CLI. Honor COPILOT_HOME. Use one owner for each shared file. Workspace setup depends on the harness and trust.",
+      "manual": true,
+      "docs": "https://code.visualstudio.com/docs/agents/reference/mcp-configuration",
+      "sources": [
+        "https://code.visualstudio.com/docs/agents/reference/mcp-configuration",
+        "https://raw.githubusercontent.com/microsoft/vscode-docs/main/docs/agents/reference/mcp-configuration.md"
+      ],
+      "sleepy": {
+        "fmt": "json",
+        "style": "standard",
+        "paths": {},
+        "manual": true,
+        "containers": [
+          [
+            "mcpServers"
+          ]
+        ],
+        "note": "Use the copilot-cli adapter for the shared user file. Do not wrap it twice."
+      }
+    },
+    {
+      "id": "copilot-cli",
+      "name": "GitHub Copilot CLI",
+      "paths": {
+        "all": [
+          "~/.copilot/mcp-config.json"
+        ]
+      },
+      "project": [
+        ".mcp.json",
+        ".github/mcp.json"
+      ],
+      "fmt": "json",
+      "containers": [
+        [
+          "mcpServers"
+        ]
+      ],
+      "shape": "map",
+      "stdio": {
+        "command": "command",
+        "args": "args",
+        "env": "env",
+        "type": "type=local in CLI examples",
+        "disabled": "/mcp disable persists separately",
+        "env_references": "${VAR}"
+      },
+      "reload": "Interactive add is immediate. Restart* after external edits.",
+      "note": "Honor COPILOT_HOME. Walk to the repository root. The nearer file wins, then .mcp.json within one directory. Project files can also be bare server maps.",
+      "manual": false,
+      "docs": "https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/add-mcp-servers",
+      "sources": [
+        "https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/add-mcp-servers",
+        "https://raw.githubusercontent.com/microsoft/vscode-docs/main/docs/agents/reference/mcp-configuration.md"
+      ],
+      "sleepy": {
+        "paths": {
+          "all": [
+            "~/.copilot/mcp-config.json"
+          ]
+        },
+        "fmt": "json",
+        "containers": [
+          [
+            "mcpServers"
+          ]
+        ],
+        "style": "standard",
+        "manual": false
+      }
+    },
+    {
+      "id": "gemini-cli",
+      "name": "Gemini CLI",
+      "paths": {
+        "all": [
+          "~/.gemini/settings.json"
+        ]
+      },
+      "project": [
+        ".gemini/settings.json"
+      ],
+      "fmt": "json",
+      "containers": [
+        [
+          "mcpServers"
+        ]
+      ],
+      "shape": "map",
+      "stdio": {
+        "command": "command",
+        "args": "args",
+        "env": "env",
+        "type": "implicit",
+        "disabled": null,
+        "env_references": "$VAR, ${VAR}, also %VAR% on Windows"
+      },
+      "reload": "Use /mcp reload (also called refresh).",
+      "note": "Check mcp allow/exclude rules and workspace trust. httpUrl and url indicate remote transports.",
+      "manual": false,
+      "docs": "https://geminicli.com/docs/tools/mcp-server/",
+      "sources": [
+        "https://geminicli.com/docs/tools/mcp-server/",
+        "https://geminicli.com/docs/reference/configuration/",
+        "https://geminicli.com/docs/reference/commands/"
+      ],
+      "sleepy": {
+        "paths": {
+          "all": [
+            "~/.gemini/settings.json"
+          ]
+        },
+        "fmt": "json",
+        "containers": [
+          [
+            "mcpServers"
+          ]
+        ],
+        "style": "standard",
+        "manual": false
+      }
+    },
+    {
+      "id": "antigravity",
+      "name": "Google Antigravity app, IDE and CLI",
+      "paths": {
+        "all": [
+          "~/.gemini/config/mcp_config.json"
+        ]
+      },
+      "project": [
+        ".agents/mcp_config.json"
+      ],
+      "fmt": "json",
+      "containers": [
+        [
+          "mcpServers"
+        ]
+      ],
+      "shape": "map",
+      "stdio": {
+        "command": "command",
+        "args": "args",
+        "env": "env",
+        "type": "implicit",
+        "disabled": "disabled=true",
+        "env_references": null
+      },
+      "reload": "CLI /mcp reloads configuration. Restart the server there. IDE restart* if necessary.",
+      "note": "Trusted workspaces only. Plugin contributions are separate. Do not generate the obsolete antigravity subdirectory.",
+      "manual": false,
+      "docs": "https://antigravity.google/docs/mcp/",
+      "sources": [
+        "https://antigravity.google/docs/mcp/"
+      ],
+      "sleepy": {
+        "paths": {
+          "all": [
+            "~/.gemini/config/mcp_config.json"
+          ]
+        },
+        "fmt": "json",
+        "containers": [
+          [
+            "mcpServers"
+          ]
+        ],
+        "style": "standard",
+        "manual": false,
+        "note": "Global file for current Antigravity clients. Use the host UI to locate any legacy configuration."
+      }
+    },
+    {
+      "id": "qwen-code",
+      "name": "Qwen Code",
+      "paths": {
+        "all": [
+          "~/.qwen/settings.json"
+        ]
+      },
+      "project": [
+        ".qwen/settings.json",
+        ".mcp.json"
+      ],
+      "fmt": "json",
+      "containers": [
+        [
+          "mcpServers"
+        ]
+      ],
+      "shape": "map",
+      "stdio": {
+        "command": "command",
+        "args": "args",
+        "env": "env",
+        "type": "implicit",
+        "disabled": null,
+        "env_references": "${VAR}"
+      },
+      "reload": "Interactive settings.json changes reload live. Restart for .mcp.json.",
+      "note": "Approval and safe-mode rules apply to project servers.",
+      "manual": false,
+      "docs": "https://qwenlm.github.io/qwen-code-docs/en/developers/tools/mcp-server/",
+      "sources": [
+        "https://qwenlm.github.io/qwen-code-docs/en/developers/tools/mcp-server/",
+        "https://raw.githubusercontent.com/QwenLM/qwen-code/main/docs/design/hot-reload/mcp-runtime-reinitialization.md"
+      ],
+      "sleepy": {
+        "paths": {
+          "all": [
+            "~/.qwen/settings.json"
+          ]
+        },
+        "fmt": "json",
+        "containers": [
+          [
+            "mcpServers"
+          ]
+        ],
+        "style": "standard",
+        "manual": false
+      }
+    },
+    {
+      "id": "kiro",
+      "name": "Kiro IDE and CLI",
+      "paths": {
+        "all": [
+          "~/.kiro/settings/mcp.json"
+        ]
+      },
+      "project": [
+        ".kiro/settings/mcp.json"
+      ],
+      "fmt": "json",
+      "containers": [
+        [
+          "mcpServers"
+        ]
+      ],
+      "shape": "map",
+      "stdio": {
+        "command": "command",
+        "args": "args",
+        "env": "env",
+        "type": "implicit",
+        "disabled": "disabled=true",
+        "env_references": "${VAR}"
+      },
+      "reload": "IDE reconnects on save. Start a fresh CLI session*.",
+      "note": "Check higher-priority per-agent mcpServers and disabledTools as well as workspace overrides.",
+      "manual": false,
+      "docs": "https://kiro.dev/docs/mcp/configuration/",
+      "sources": [
+        "https://kiro.dev/docs/mcp/configuration/",
+        "https://kiro.dev/docs/mcp/usage/"
+      ],
+      "sleepy": {
+        "paths": {
+          "all": [
+            "~/.kiro/settings/mcp.json"
+          ]
+        },
+        "fmt": "json",
+        "containers": [
+          [
+            "mcpServers"
+          ]
+        ],
+        "style": "standard",
+        "manual": false
+      }
+    },
+    {
+      "id": "lm-studio",
+      "name": "LM Studio",
+      "paths": {
+        "all": [
+          "~/.lmstudio/mcp.json"
+        ]
+      },
+      "project": [],
+      "fmt": "json",
+      "containers": [
+        [
+          "mcpServers"
+        ]
+      ],
+      "shape": "map",
+      "stdio": {
+        "command": "command",
+        "args": "args",
+        "env": "env",
+        "type": "implicit",
+        "disabled": null,
+        "env_references": null
+      },
+      "reload": "Restart*",
+      "note": "Program → Install → Edit mcp.json. The vendor specifies Cursor notation. Confirm command environment support in your version.",
+      "manual": false,
+      "docs": "https://lmstudio.ai/docs/app/mcp",
+      "sources": [
+        "https://lmstudio.ai/docs/app/mcp",
+        "https://lmstudio.ai/blog/lmstudio-v0.3.17"
+      ],
+      "sleepy": {
+        "paths": {
+          "all": [
+            "~/.lmstudio/mcp.json"
+          ]
+        },
+        "fmt": "json",
+        "containers": [
+          [
+            "mcpServers"
+          ]
+        ],
+        "style": "standard",
+        "manual": false
+      }
+    },
+    {
+      "id": "jetbrains",
+      "name": "JetBrains AI Assistant",
+      "paths": {
+        "all": []
+      },
+      "project": [],
+      "fmt": "json",
+      "containers": [
+        [
+          "mcpServers"
+        ]
+      ],
+      "shape": "map",
+      "stdio": {
+        "command": "command",
+        "args": "args",
+        "env": "not shown in local JSON example",
+        "type": "implicit",
+        "disabled": null,
+        "env_references": null
+      },
+      "reload": "Apply in IDE settings and verify connection.",
+      "note": "Use AI Assistant → Model Context Protocol. The JSON import example is documented. No stable editable file path for this UI is specified.",
+      "manual": true,
+      "docs": "https://www.jetbrains.com/help/ai-assistant/mcp.html",
+      "sources": [
+        "https://www.jetbrains.com/help/ai-assistant/mcp.html"
+      ],
+      "sleepy": {
+        "paths": {
+          "all": []
+        },
+        "fmt": "json",
+        "containers": [
+          [
+            "mcpServers"
+          ]
+        ],
+        "style": "standard",
+        "manual": true
+      }
+    },
+    {
+      "id": "junie",
+      "name": "JetBrains Junie CLI / ACP",
+      "paths": {
+        "all": [
+          "~/.junie/mcp/mcp.json"
+        ]
+      },
+      "project": [
+        ".junie/mcp/mcp.json"
+      ],
+      "fmt": "json",
+      "containers": [
+        [
+          "mcpServers"
+        ]
+      ],
+      "shape": "map",
+      "stdio": {
+        "command": "command",
+        "args": "args",
+        "env": "env",
+        "type": "implicit",
+        "disabled": null,
+        "env_references": null
+      },
+      "reload": "Use /mcp to review and reload the list.",
+      "note": "Junie-specific files. Client-provided tools and shared Air configuration are separate.",
+      "manual": false,
+      "docs": "https://junie.jetbrains.com/docs/junie-cli-mcp-configuration.html",
+      "sources": [
+        "https://junie.jetbrains.com/docs/junie-cli-mcp-configuration.html"
+      ],
+      "sleepy": {
+        "paths": {
+          "all": [
+            "~/.junie/mcp/mcp.json"
+          ]
+        },
+        "fmt": "json",
+        "containers": [
+          [
+            "mcpServers"
+          ]
+        ],
+        "style": "standard",
+        "manual": false
+      }
+    },
+    {
+      "id": "warp",
+      "name": "Warp",
+      "paths": {
+        "all": [
+          "~/.warp/.mcp.json"
+        ]
+      },
+      "project": [
+        ".warp/.mcp.json"
+      ],
+      "fmt": "json",
+      "containers": [
+        [
+          "mcpServers"
+        ]
+      ],
+      "shape": "map",
+      "stdio": {
+        "command": "command",
+        "args": "args",
+        "env": "env",
+        "type": "implicit",
+        "disabled": null,
+        "env_references": null
+      },
+      "reload": "Restart* and reapprove project servers each session.",
+      "note": "Only the file-based store is eligible. App-managed entries require the UI. Review trust and imported agents in Warp to avoid duplicate wrapping.",
+      "manual": false,
+      "docs": "https://docs.warp.dev/agents/capabilities/mcp/",
+      "sources": [
+        "https://docs.warp.dev/agents/capabilities/mcp/"
+      ],
+      "sleepy": {
+        "paths": {
+          "all": [
+            "~/.warp/.mcp.json"
+          ]
+        },
+        "fmt": "json",
+        "containers": [
+          [
+            "mcpServers"
+          ]
+        ],
+        "style": "standard",
+        "manual": false
+      }
+    },
+    {
+      "id": "auggie",
+      "name": "Augment / Auggie CLI",
+      "paths": {
+        "all": [
+          "~/.augment/settings.json"
+        ]
+      },
+      "project": [
+        ".augment/settings.json",
+        ".augment/settings.local.json"
+      ],
+      "fmt": "json",
+      "containers": [
+        [
+          "mcpServers"
+        ]
+      ],
+      "shape": "map",
+      "stdio": {
+        "command": "command",
+        "args": "args",
+        "env": "env",
+        "type": "implicit",
+        "disabled": null,
+        "env_references": "${VAR}, ${VAR:-default}, ${workspaceFolder}"
+      },
+      "reload": "Loaded on startup. Restart after file edits.",
+      "note": "Auggie 1.3+ launches the executable directly. Reject legacy compound command strings. IDE-managed integrations have separate settings.",
+      "manual": false,
+      "docs": "https://docs.augmentcode.com/cli/integrations",
+      "sources": [
+        "https://docs.augmentcode.com/cli/integrations",
+        "https://docs.augmentcode.com/cli/settings"
+      ],
+      "sleepy": {
+        "paths": {
+          "all": [
+            "~/.augment/settings.json"
+          ]
+        },
+        "fmt": "json",
+        "containers": [
+          [
+            "mcpServers"
+          ]
+        ],
+        "style": "standard",
+        "manual": false
+      }
+    },
+    {
+      "id": "cline",
+      "name": "Cline for VS Code",
+      "paths": {
+        "all": [
+          "{appcfg}/Code/User/globalStorage/saoudrizwan.claude-dev/settings/cline_mcp_settings.json"
+        ]
+      },
+      "project": [],
+      "fmt": "json",
+      "containers": [
+        [
+          "mcpServers"
+        ]
+      ],
+      "shape": "map",
+      "stdio": {
+        "command": "command",
+        "args": "args",
+        "env": "env",
+        "type": "implicit",
+        "disabled": "disabled=true",
+        "env_references": "${env:VAR}"
+      },
+      "reload": "Extension watches the settings file.",
+      "note": "Default local VS Code path derived from extension ID and global storage. Use Configure MCP Servers to resolve profiles, forks and remote hosts.",
+      "manual": false,
+      "docs": "https://docs.cline.bot/mcp/mcp-overview",
+      "sources": [
+        "https://docs.cline.bot/mcp/mcp-overview",
+        "https://raw.githubusercontent.com/cline/cline/main/apps/vscode/package.json",
+        "https://raw.githubusercontent.com/cline/cline/main/apps/vscode/src/core/storage/disk.ts",
+        "https://raw.githubusercontent.com/cline/cline/main/apps/vscode/src/services/mcp/McpHub.ts",
+        "https://raw.githubusercontent.com/cline/cline/main/apps/vscode/src/utils/envExpansion.ts",
+        "https://code.visualstudio.com/docs/configure/settings"
+      ],
+      "sleepy": {
+        "paths": {
+          "all": [
+            "{appcfg}/Code/User/globalStorage/saoudrizwan.claude-dev/settings/cline_mcp_settings.json"
+          ]
+        },
+        "fmt": "json",
+        "containers": [
+          [
+            "mcpServers"
+          ]
+        ],
+        "style": "standard",
+        "manual": false
+      }
+    },
+    {
+      "id": "cline-cli",
+      "name": "Cline CLI",
+      "paths": {
+        "all": [
+          "~/.cline/data/settings/cline_mcp_settings.json"
+        ]
+      },
+      "project": [],
+      "fmt": "json",
+      "containers": [
+        [
+          "mcpServers"
+        ]
+      ],
+      "shape": "map",
+      "stdio": {
+        "command": "command",
+        "args": "args",
+        "env": "env",
+        "type": "implicit",
+        "disabled": "disabled=true",
+        "env_references": null
+      },
+      "reload": "Restart*",
+      "note": "CLINE_MCP_SETTINGS_PATH overrides this path. Do not assume the editor shares the CLI store.",
+      "manual": false,
+      "docs": "https://docs.cline.bot/mcp/mcp-overview",
+      "sources": [
+        "https://docs.cline.bot/mcp/mcp-overview"
+      ],
+      "sleepy": {
+        "paths": {
+          "all": [
+            "~/.cline/data/settings/cline_mcp_settings.json"
+          ]
+        },
+        "fmt": "json",
+        "containers": [
+          [
+            "mcpServers"
+          ]
+        ],
+        "style": "standard",
+        "manual": false
+      }
+    },
+    {
+      "id": "roo-code",
+      "name": "Roo Code for VS Code",
+      "paths": {
+        "all": [
+          "{appcfg}/Code/User/globalStorage/rooveterinaryinc.roo-cline/settings/mcp_settings.json"
+        ]
+      },
+      "project": [
+        ".roo/mcp.json"
+      ],
+      "fmt": "json",
+      "containers": [
+        [
+          "mcpServers"
+        ]
+      ],
+      "shape": "map",
+      "stdio": {
+        "command": "command",
+        "args": "args",
+        "env": "env",
+        "type": "type=stdio or omitted",
+        "disabled": "disabled=true",
+        "env_references": "${env:VAR} via config variable injection"
+      },
+      "reload": "Watches global and project settings.",
+      "note": "Derived local extension storage path. Confirm with Edit Global MCP. Project entries override globals. Keep alwaysAllow and disabledTools intact.",
+      "manual": false,
+      "docs": "https://roocodeinc.github.io/Roo-Code/features/mcp/using-mcp-in-roo",
+      "sources": [
+        "https://roocodeinc.github.io/Roo-Code/features/mcp/using-mcp-in-roo",
+        "https://raw.githubusercontent.com/RooCodeInc/Roo-Code/main/src/services/mcp/McpHub.ts",
+        "https://raw.githubusercontent.com/RooCodeInc/Roo-Code/main/src/package.json",
+        "https://code.visualstudio.com/docs/configure/settings"
+      ],
+      "sleepy": {
+        "paths": {
+          "all": [
+            "{appcfg}/Code/User/globalStorage/rooveterinaryinc.roo-cline/settings/mcp_settings.json"
+          ]
+        },
+        "fmt": "json",
+        "containers": [
+          [
+            "mcpServers"
+          ]
+        ],
+        "style": "standard",
+        "manual": false
+      }
+    },
+    {
+      "id": "continue",
+      "name": "Continue",
+      "paths": {
+        "all": [
+          "~/.continue/config.yaml"
+        ]
+      },
+      "project": [
+        ".continue/mcpServers/*.yaml",
+        ".continue/mcpServers/*.json"
+      ],
+      "fmt": "yaml",
+      "containers": [
+        [
+          "mcpServers"
+        ]
+      ],
+      "shape": "list of named entries",
+      "stdio": {
+        "command": "command",
+        "args": "args",
+        "env": "env",
+        "type": "implicit",
+        "disabled": null,
+        "env_references": "${{ secrets.NAME }} via Continue secrets"
+      },
+      "reload": "Restart*",
+      "note": "Workspace JSON import is a distinct mapping format. Resolve the selected local assistant first. Preserve name, cwd and references.",
+      "manual": false,
+      "docs": "https://docs.continue.dev/customize/deep-dives/mcp",
+      "sources": [
+        "https://docs.continue.dev/customize/deep-dives/mcp",
+        "https://docs.continue.dev/customize/deep-dives/configuration",
+        "https://docs.continue.dev/reference",
+        "https://docs.continue.dev/customize/deep-dives/mcp-examples"
+      ],
+      "sleepy": {
+        "paths": {
+          "all": [
+            "~/.continue/config.yaml"
+          ]
+        },
+        "fmt": "yaml",
+        "containers": [
+          [
+            "mcpServers"
+          ]
+        ],
+        "style": "continue",
+        "manual": false
+      }
+    },
+    {
+      "id": "zed",
+      "name": "Zed",
+      "paths": {
+        "win": [
+          "{appdata}/Zed/settings.json"
+        ],
+        "mac": [
+          "~/.config/zed/settings.json"
+        ],
+        "linux": [
+          "{xdg}/zed/settings.json"
+        ]
+      },
+      "project": [
+        ".zed/settings.json"
+      ],
+      "fmt": "jsonc",
+      "containers": [
+        [
+          "context_servers"
+        ]
+      ],
+      "shape": "map",
+      "stdio": {
+        "command": "command",
+        "args": "args",
+        "env": "env",
+        "type": "implicit",
+        "disabled": null,
+        "env_references": null
+      },
+      "reload": "Tool-list notifications are live. Restart* for external file edits.",
+      "note": "Project settings depend on worktree trust and supported fields. Use current flat command, args, env. Keep older nested command records intact.",
+      "manual": false,
+      "docs": "https://zed.dev/docs/ai/mcp",
+      "sources": [
+        "https://zed.dev/docs/ai/mcp",
+        "https://raw.githubusercontent.com/zed-industries/zed/main/crates/paths/src/paths.rs",
+        "https://zed.dev/blog/secure-by-default"
+      ],
+      "sleepy": {
+        "paths": {
+          "win": [
+            "{appdata}/Zed/settings.json"
+          ],
+          "mac": [
+            "~/.config/zed/settings.json"
+          ],
+          "linux": [
+            "{xdg}/zed/settings.json"
+          ]
+        },
+        "fmt": "jsonc",
+        "containers": [
+          [
+            "context_servers"
+          ]
+        ],
+        "style": "zed",
+        "manual": false
+      }
+    },
+    {
+      "id": "goose",
+      "name": "Goose",
+      "paths": {
+        "win": [
+          "{appdata}/Block/goose/config/config.yaml"
+        ],
+        "mac": [
+          "~/.config/goose/config.yaml"
+        ],
+        "linux": [
+          "{xdg}/goose/config.yaml"
+        ]
+      },
+      "project": [],
+      "fmt": "yaml",
+      "containers": [
+        [
+          "extensions"
+        ]
+      ],
+      "shape": "map",
+      "stdio": {
+        "command": "cmd",
+        "args": "args",
+        "env": "envs + env_keys",
+        "type": "type=stdio",
+        "disabled": "enabled=false",
+        "env_references": "Use env_keys for named secrets. Literal envs are distinct."
+      },
+      "reload": "Restart*",
+      "note": "Only external stdio extensions qualify. Leave platform, built-in, remote and secret stores untouched.",
+      "manual": false,
+      "docs": "https://goose-docs.ai/docs/guides/config-files/",
+      "sources": [
+        "https://goose-docs.ai/docs/guides/config-files/",
+        "https://raw.githubusercontent.com/aaif-goose/goose/main/documentation/docs/guides/config-files.md"
+      ],
+      "sleepy": {
+        "paths": {
+          "win": [
+            "{appdata}/Block/goose/config/config.yaml"
+          ],
+          "mac": [
+            "~/.config/goose/config.yaml"
+          ],
+          "linux": [
+            "{xdg}/goose/config.yaml"
+          ]
+        },
+        "fmt": "yaml",
+        "containers": [
+          [
+            "extensions"
+          ]
+        ],
+        "style": "goose",
+        "manual": false
+      }
+    },
+    {
+      "id": "opencode",
+      "name": "OpenCode",
+      "paths": {
+        "all": [
+          "{xdg}/opencode/opencode.json",
+          "{xdg}/opencode/opencode.jsonc"
+        ]
+      },
+      "project": [
+        "opencode.json",
+        "opencode.jsonc"
+      ],
+      "fmt": "jsonc",
+      "containers": [
+        [
+          "mcp"
+        ]
+      ],
+      "shape": "map",
+      "stdio": {
+        "command": "command[0]",
+        "args": "command[1:]",
+        "env": "environment",
+        "type": "type=local",
+        "disabled": "disabled=true",
+        "env_references": "{env:NAME}, no $NAME shell expansion"
+      },
+      "reload": "Restart*",
+      "note": "Current schema uses disabled. Preserve older enabled=false entries as off. The command is one array.",
+      "manual": false,
+      "docs": "https://opencode.ai/docs/mcp-servers/",
+      "sources": [
+        "https://opencode.ai/docs/mcp-servers/",
+        "https://opencode.ai/docs/config/"
+      ],
+      "sleepy": {
+        "paths": {
+          "all": [
+            "{xdg}/opencode/opencode.json",
+            "{xdg}/opencode/opencode.jsonc"
+          ]
+        },
+        "fmt": "jsonc",
+        "containers": [
+          [
+            "mcp"
+          ]
+        ],
+        "style": "opencode",
+        "manual": false
+      }
+    },
+    {
+      "id": "amazon-q",
+      "name": "Amazon Q Developer IDE and legacy CLI",
+      "paths": {
+        "all": [
+          "~/.aws/amazonq/mcp.json"
+        ]
+      },
+      "project": [
+        ".amazonq/mcp.json"
+      ],
+      "fmt": "json",
+      "containers": [
+        [
+          "mcpServers"
+        ]
+      ],
+      "shape": "map",
+      "stdio": {
+        "command": "command",
+        "args": "args",
+        "env": "env",
+        "type": "implicit",
+        "disabled": "IDE enable/disable controls. Check useLegacyMcpJson.",
+        "env_references": null
+      },
+      "reload": "IDE connects after add. Restart* for external edits.",
+      "note": "Also inspect ~/.aws/amazonq/default.json and .amazonq/default.json for policy and agent definitions. Only use legacy MCP files when enabled. IDE workspace trust and working directory matter.",
+      "manual": false,
+      "docs": "https://docs.aws.amazon.com/amazonq/latest/qdeveloper-ug/mcp-ide.html",
+      "sources": [
+        "https://docs.aws.amazon.com/amazonq/latest/qdeveloper-ug/mcp-ide.html",
+        "https://raw.githubusercontent.com/aws/amazon-q-developer-cli/main/docs/agent-format.md"
+      ],
+      "sleepy": {
+        "paths": {
+          "all": [
+            "~/.aws/amazonq/mcp.json"
+          ]
+        },
+        "fmt": "json",
+        "containers": [
+          [
+            "mcpServers"
+          ]
+        ],
+        "style": "standard",
+        "manual": false
+      }
+    },
+    {
+      "id": "crush",
+      "name": "Crush, legacy JSON",
+      "paths": {
+        "all": [
+          "{xdg}/crush/crush.json",
+          "{xdg}/crush/.crush.json"
+        ]
+      },
+      "project": [
+        ".crush.json",
+        "crush.json"
+      ],
+      "fmt": "json",
+      "containers": [
+        [
+          "mcp"
+        ]
+      ],
+      "shape": "map",
+      "stdio": {
+        "command": "command",
+        "args": "args",
+        "env": "env",
+        "type": "type=stdio (default)",
+        "disabled": "disabled=true",
+        "env_references": "Executable substitutions possible. Never evaluate them during discovery."
+      },
+      "reload": "Restart*",
+      "note": "The current format is Bash in {xdg}/crush/crushrc and project .crushrc or crushrc. Treat these as programs and leave manual. CRUSH_GLOBAL_CONFIG can override paths. Do not edit data-directory state.",
+      "manual": false,
+      "docs": "https://crush.charm.land/configuration/",
+      "sources": [
+        "https://crush.charm.land/configuration/",
+        "https://raw.githubusercontent.com/charmbracelet/crush/main/schema.json"
+      ],
+      "sleepy": {
+        "paths": {
+          "all": [
+            "{xdg}/crush/crush.json",
+            "{xdg}/crush/.crush.json"
+          ]
+        },
+        "fmt": "json",
+        "containers": [
+          [
+            "mcp"
+          ]
+        ],
+        "style": "crush",
+        "manual": false
+      }
+    },
+    {
+      "id": "visual-studio",
+      "name": "Visual Studio with GitHub Copilot",
+      "paths": {
+        "win": [
+          "~/.mcp.json"
+        ],
+        "mac": [],
+        "linux": []
+      },
+      "project": [
+        ".vs/mcp.json",
+        ".mcp.json",
+        ".vscode/mcp.json",
+        ".cursor/mcp.json"
+      ],
+      "fmt": "json",
+      "containers": [
+        [
+          "servers"
+        ]
+      ],
+      "shape": "map",
+      "stdio": {
+        "command": "command",
+        "args": "args",
+        "env": "env",
+        "type": "type=stdio",
+        "disabled": null,
+        "env_references": null
+      },
+      "reload": "Valid saves reload servers automatically.",
+      "note": "Windows solution root only. Inspect the native example and each imported format separately. Tools require approval.",
+      "manual": false,
+      "docs": "https://learn.microsoft.com/en-us/visualstudio/ide/mcp-servers",
+      "sources": [
+        "https://learn.microsoft.com/en-us/visualstudio/ide/mcp-servers"
+      ],
+      "sleepy": {
+        "paths": {
+          "win": [
+            "~/.mcp.json"
+          ],
+          "mac": [],
+          "linux": []
+        },
+        "fmt": "json",
+        "containers": [
+          [
+            "servers"
+          ]
+        ],
+        "style": "vscode",
+        "manual": false
+      }
+    },
+    {
+      "id": "vibe",
+      "name": "Mistral Vibe Code CLI",
+      "paths": {
+        "all": [
+          "~/.vibe/config.toml"
+        ]
+      },
+      "project": [
+        ".vibe/config.toml"
+      ],
+      "fmt": "toml",
+      "containers": [
+        [
+          "mcp_servers"
+        ]
+      ],
+      "shape": "array of tables with name",
+      "stdio": {
+        "command": "command",
+        "args": "args",
+        "env": "env",
+        "type": "transport=stdio",
+        "disabled": null,
+        "env_references": null
+      },
+      "reload": "Restart*",
+      "note": "The nearest project file wins. User config.d fragments are read-only. TOML array tables differ from the Codex schema. Keep tool filters.",
+      "manual": true,
+      "docs": "https://docs.mistral.ai/vibe/code/cli/mcp-servers",
+      "sources": [
+        "https://docs.mistral.ai/vibe/code/cli/mcp-servers",
+        "https://docs.mistral.ai/vibe/code/cli/configuration"
+      ],
+      "sleepy": {
+        "fmt": "toml",
+        "style": "standard",
+        "paths": {},
+        "manual": true,
+        "containers": [
+          [
+            "mcp_servers"
+          ]
+        ],
+        "note": "Manual only. Vibe uses [[mcp_servers]] with transport=stdio in ~/.vibe/config.toml. Keep its named array tables intact."
+      }
+    },
+    {
+      "id": "devin",
+      "name": "Devin Local and CLI",
+      "paths": {
+        "win": [
+          "{appdata}/devin/mcp_config.json"
+        ],
+        "mac": [
+          "~/.config/devin/mcp_config.json"
+        ],
+        "linux": [
+          "~/.config/devin/mcp_config.json"
+        ]
+      },
+      "project": [
+        ".devin/mcp_config.json",
+        ".devin/mcp_config.local.json"
+      ],
+      "fmt": "json",
+      "containers": [
+        [
+          "mcpServers"
+        ]
+      ],
+      "shape": "map",
+      "stdio": {
+        "command": "command",
+        "args": "args",
+        "env": "env",
+        "type": "implicit",
+        "disabled": "disabled=true",
+        "env_references": "${env:VAR} and ${file:/path} for supported secrets"
+      },
+      "reload": "Restart*",
+      "note": "Dedicated files since v3000.3. The client migrates older config.json entries on startup. Local overrides are private.",
+      "manual": false,
+      "docs": "https://docs.devin.ai/cli/extensibility/mcp/configuration",
+      "sources": [
+        "https://docs.devin.ai/cli/extensibility/mcp/configuration",
+        "https://docs.devin.ai/desktop/devin-local/customizations"
+      ],
+      "sleepy": {
+        "paths": {
+          "win": [
+            "{appdata}/devin/mcp_config.json"
+          ],
+          "mac": [
+            "~/.config/devin/mcp_config.json"
+          ],
+          "linux": [
+            "~/.config/devin/mcp_config.json"
+          ]
+        },
+        "fmt": "json",
+        "containers": [
+          [
+            "mcpServers"
+          ]
+        ],
+        "style": "standard",
+        "manual": false
+      }
+    }
+  ]
+}

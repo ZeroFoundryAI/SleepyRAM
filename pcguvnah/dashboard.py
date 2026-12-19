@@ -7,12 +7,14 @@ from queue import Queue, Empty
 from threading import Thread, Event
 from time import strftime
 import tkinter as tk
-from tkinter import filedialog
+from tkinter import filedialog, messagebox
 
+from . import sleepy, sleepyview
+from .sleepy.gateway import state_dir as sleepy_state_dir
 from .advisor import MODEL, advise
 from .auto import configure, preference, resume
 from .signals import live, extra_hold
-from .widget import show as show_widget, start_saved, description
+from .widget import show as show_widget, start_saved, description, set_window_icon
 from .priority import mark, unmark
 from .benchmark import compare
 from .folders import audit
@@ -21,8 +23,8 @@ from .plans import load, local_dir, run_reviewed
 from .telemetry import Monitor
 
 
-BG = "#0e141b"
-PANEL = "#17222d"
+BG = "#141b38"
+PANEL = "#1b2347"
 FG = "#f1f6f9"
 SOFT = "#aec0cf"
 MINT = "#72edbc"
@@ -59,7 +61,10 @@ def action(parent, text, fn, primary=False):
         activeforeground=BG,
         font=("Segoe UI", 10, "bold"),
         padx=14,
-        pady=6,
+        pady=11,
+        highlightthickness=2,
+        highlightbackground=BG,
+        highlightcolor=GOLD,
         bd=0,
         cursor="hand2",
     )
@@ -91,27 +96,32 @@ class Dashboard:
         self.state = None
         self.sort_ram = False
         self.samples = [deque(maxlen=50) for _ in range(4)]
-        root.title("PCGuvnah   /   Zero Foundry")
+        root.title("SleepyRAM")
+        set_window_icon(root)
         root.configure(bg=BG, padx=22, pady=14)
-        root.minsize(880, 610)
+        root.minsize(1100, 650)
+        root.geometry("1280x800")
         root.protocol("WM_DELETE_WINDOW", self.close)
         head = panel(root, BG)
         head.pack(fill="x")
-        label(head, "PCGuvnah", 22, FG, True).pack(side="left")
-        label(head, "   /   ZERO FOUNDRY", 10, SOFT, True).pack(side="left")
+        label(head, "SleepyRAM", 22, FG, True).pack(side="left")
+        label(head, "   /   YOUR TOOLS, RESTED", 10, SOFT, True).pack(side="left")
         self.status = label(head, "●   SAMPLING", 10, MINT, True)
         self.status.pack(side="right")
+        if sleepyview.demo_on():
+            label(head, "DEMO DATA   ", 10, GOLD, True).pack(side="right")
         nav = panel(root, BG)
         nav.pack(fill="x", pady=(12, 14))
         self.pages = []
         self.buttons = []
         for i, (title, builder) in enumerate(
             [
+                ("SleepyRAM", self.sleepy_page),
                 ("Workstation", self.overview),
                 ("Job planner", self.planner),
                 ("Run queue", self.queue_page),
                 ("Compare runs", self.benchmark),
-                ("Auto", self.automatic),
+                ("Guvnah", self.automatic),
             ]
         ):
             b = action(nav, title, lambda index=i: self.show(index))
@@ -121,14 +131,48 @@ class Dashboard:
             self.pages.append(page)
             builder(page)
         action(nav, "Widget", show_widget).pack(side="left")
+        action(nav, "About", lambda: messagebox.showinfo("About SleepyRAM", "SleepyRAM\nby Zero Foundry")).pack(side="left")
         self.show(0)
         self.poll()
         self.sample()
 
+    def sleepy_page(self, page):
+        if sleepyview.demo_on():
+            history = sleepyview.demo_history(self.demo_now())
+        else:
+            history = sleepyview.History(str(sleepy_state_dir() / "sleepchart.json"))
+        self.sleep_chart = sleepyview.SleepChart(page, self.request_nap, history)
+        self.sleep_chart.pack(fill="both", expand=True)
+        self.sleep_refresh()
+
+    def demo_now(self):
+        fixed = os.environ.get("SLEEPYRAM_DEMO_AT")
+        return 1_800_000_000 + float(fixed) if fixed else None
+
+    def request_nap(self):
+        try:
+            sleepy.request_nap("SleepyRAM dashboard", 60)
+            self.sleep_chart.say("Nap requested. Every tool idle for a minute or more goes to bed on the next update.")
+        except Exception:
+            self.sleep_chart.say("The nap request could not be written. Check that SleepyRAM's state folder is writable.")
+
+    def sleep_refresh(self):
+        demo = sleepyview.demo_on()
+        now = self.demo_now() if demo else None
+
+        def fetch():
+            return sleepyview.demo_status(now - 1_800_000_000 if now else None) if demo else sleepy.status()
+
+        def update(data):
+            self.sleep_chart.show(data, now)
+            if not self.stop.is_set():
+                self.root.after(1000 if demo else 3000, self.sleep_refresh)
+        self.run(fetch, update)
+
     def automatic(self, page):
         box = panel(page, padx=20, pady=18)
         box.pack(fill="both", expand=True)
-        label(box, "Active resource switching", 16, FG, True).pack(anchor="w")
+        label(box, "Guvnah / Active resource switching", 16, FG, True).pack(anchor="w")
         label(
             box,
             "Auto follows your active window or a task you select in the widget. It adjusts eligible CPU priorities and can delay managed jobs to keep your work responsive. Auto stays on after this window closes.",
@@ -631,6 +675,9 @@ class Dashboard:
 
     def close(self):
         self.stop.set()
+        chart = getattr(self, "sleep_chart", None)
+        if chart is not None and not sleepyview.demo_on():
+            chart.history.save()
         self.root.destroy()
 
 
@@ -639,6 +686,7 @@ def dashboard():
     try:
         resume()
         start_saved()
+        sleepyview.load_private_fonts()
         root = tk.Tk()
         Dashboard(root)
         root.mainloop()

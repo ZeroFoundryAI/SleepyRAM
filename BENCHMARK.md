@@ -1,12 +1,26 @@
 # Performance measurements
 
+## How to measure SleepyRAM
+
+There is no verified before-and-after memory result for this build yet. The Windows measurements below cover other features. A smaller process count alone cannot establish a RAM saving.
+
+1. Use an isolated profile with one approved, stateless server. Record the OS, Python, client and server versions, session count, idle interval and power mode. Keep the same client windows, tools and workload in both runs. Close unrelated sessions.
+2. Run the server directly in a fresh session. Wait for discovery to finish. Record `python -m sleepyram measure` at 30, 60 and 90 seconds. Confirm the matched processes and descendants with a local process viewer. Record baseline private memory as well as resident memory.
+3. In a separate copy of the profile, build the catalog before timing. Start a fresh session with the wrapper. Repeat the idle samples. Record gateway memory even if every server is asleep. Compare tool names and outputs, time the first harmless call and a warm repeat, then let the child go idle.
+4. Check `python -m sleepyram status --json` and the process tree after the idle interval. Repeat with **Nap now** after at least 60 seconds idle. Confirm a busy call finishes, an eligible idle child exits, and a subsequent call succeeds. Check the actual child priority during focus and after release. A policy file alone cannot verify scheduling.
+5. Alternate direct and wrapped runs for at least five pairs. Report median idle memory, cold and warm call times, errors and the slowest wake. Subtract the wrapped total, including gateways, from the direct total. Count each process once. A negative difference means the wrapper used more memory. Summed resident memory can double-count shared pages. Keep private-memory results separate.
+
+Finally, restore the copy, compare the original bytes and repeat the call directly. Report config failures, orphaned descendants, timeouts and any state loss alongside the numbers. Keep reports local and strip paths, arguments, identities and tool content before sharing.
+
+## Existing workstation tests
+
 One Windows 11 workstation, Python 3.14.4, psutil 7.2.2, NumPy 2.4.4 with OpenBLAS. These are wall-clock observations for the specified work. They do not establish an overall Windows speedup. No RAM upgrade, driver change or Windows setting change was part of the comparisons.
 
 Each experiment warmed both variants once, excluded warm-ups and alternated the order of timed runs. Odd pairs ran default first. Even pairs ran managed first. All tables show **default → managed**, independent of run order. Changes compare medians of each condition, calculated before rounding. Lower values are better. Other desktop activity and thermal drift were uncontrolled.
 
 ## CPU vector search
 
-Two independent eight-pair runs. PCGuvnah finished the entire batch sooner in **16 of 16 pairs**. All six jobs returned the same ordered result digests under both policies, including warm-ups.
+Two independent eight-pair runs. Guvnah finished the entire batch sooner in **16 of 16 pairs**. All six jobs returned the same ordered result digests under both policies, including warm-ups.
 
 | Median | First run | Repeat run | Repeat change |
 |---|---:|---:|---:|
