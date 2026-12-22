@@ -1,0 +1,1781 @@
+//! Native immediate-mode desktop. No browser, IPC bridge or script runtime.
+use crate::runtime::Result;
+use crate::{advisor, agent, compare, controls, host, queue, runtime::*, state};
+#[path = "software.rs"]
+mod software;
+use egui::{self as e, *};
+use serde_json::{json, Value as V};
+use std::{
+    sync::mpsc::{self, Receiver, Sender},
+    thread,
+    time::{Duration, Instant},
+};
+const INK: Color32 = Color32::from_rgb(20, 19, 55);
+const NAV: Color32 = Color32::from_rgb(14, 13, 44);
+const PAPER: Color32 = Color32::from_rgb(255, 246, 223);
+const SKY: Color32 = Color32::from_rgb(117, 229, 255);
+const SUN: Color32 = Color32::from_rgb(255, 206, 115);
+const DIM: Color32 = Color32::from_rgb(205, 204, 239);
+const LAV: Color32 = Color32::from_rgb(189, 178, 255);
+const LINE: Color32 = Color32::from_rgb(70, 67, 113);
+const TINT: Color32 = Color32::from_rgb(49, 45, 101);
+fn bold(s: f32) -> FontId {
+    FontId::new(s, FontFamily::Name("Chip".into()))
+}
+fn title(p: &Painter, x: f32, y: f32, size: f32, c: Color32, s: impl ToString) {
+    p.text(pos2(x, y), Align2::LEFT_TOP, s, bold(size), c);
+}
+fn text(p: &Painter, x: f32, y: f32, size: f32, c: Color32, s: impl ToString) {
+    p.text(
+        pos2(x, y),
+        Align2::LEFT_TOP,
+        s,
+        FontId::proportional(size),
+        c,
+    );
+}
+fn rect(x: f32, y: f32, w: f32, h: f32) -> Rect {
+    Rect::from_min_size(pos2(x, y), vec2(w, h))
+}
+fn line(p: &Painter, x: f32, y: f32, w: f32) {
+    p.line_segment([pos2(x, y), pos2(x + w, y)], (1., LINE));
+}
+fn btn(ui: &mut Ui, x: f32, y: f32, w: f32, h: f32, s: &str, kind: u8, enabled: bool) -> bool {
+    let r = rect(x, y, w, h);
+    let res = ui.put(
+        r,
+        Button::new(
+            RichText::new(s)
+                .font(bold(if h < 33. { 14. } else { 16. }))
+                .color(if !enabled {
+                    Color32::from_rgb(142, 138, 177)
+                } else if kind == 2 {
+                    INK
+                } else if kind == 3 {
+                    PAPER
+                } else {
+                    SKY
+                }),
+        )
+        .fill(if !enabled {
+            Color32::TRANSPARENT
+        } else {
+            match kind {
+                1 => TINT,
+                2 => SUN,
+                _ => Color32::TRANSPARENT,
+            }
+        })
+        .stroke(Stroke::NONE)
+        .wrap_mode(TextWrapMode::Extend)
+        .corner_radius(6.),
+    );
+    if enabled && res.hovered() {
+        ui.painter()
+            .rect_filled(r, 6., Color32::from_white_alpha(18));
+    }
+    enabled && res.clicked()
+}
+fn sky(p: &Painter, r: Rect) {
+    let mut m = Mesh::default();
+    for (pt, c) in [
+        (r.left_top(), Color32::from_rgb(34, 29, 83)),
+        (r.right_top(), Color32::from_rgb(74, 61, 146)),
+        (r.right_bottom(), Color32::from_rgb(45, 40, 108)),
+        (r.left_bottom(), INK),
+    ] {
+        m.colored_vertex(pt, c)
+    }
+    m.add_triangle(0, 1, 2);
+    m.add_triangle(0, 2, 3);
+    p.add(m);
+    for i in 0..53 {
+        let x = r.left() + r.width() * ((i * 167 + 33) % 197) as f32 / 197.;
+        let y = r.top() + r.height() * ((i * 101 + 7) % 157) as f32 / 157.;
+        let col = Color32::from_white_alpha(if i % 6 == 0 { 120 } else { 55 });
+        p.circle_filled(pos2(x, y), if i % 5 == 0 { 1.6 } else { 0.9 }, col);
+        if i % 13 == 0 {
+            for v in [vec2(4., 0.), vec2(0., 5.)] {
+                p.line_segment([pos2(x, y) - v, pos2(x, y) + v], (1., col));
+            }
+        }
+    }
+}
+fn load(ctx: &Context, bytes: &[u8], name: &str) -> TextureHandle {
+    let im = ::image::load_from_memory(bytes).unwrap().into_rgba8();
+    ctx.load_texture(
+        name,
+        ColorImage::from_rgba_unmultiplied(
+            [im.width() as usize, im.height() as usize],
+            im.as_raw(),
+        ),
+        TextureOptions::LINEAR,
+    )
+}
+fn fit(p: &Painter, x: f32, y: f32, w: f32, c: Color32, s: &str) {
+    let mut part = String::new();
+    for ch in s.chars().take((w / 6.) as usize) {
+        part.push(ch)
+    }
+    let mut cut = part.len() != s.len();
+    while !part.is_empty() && p.layout_no_wrap(part.clone(), bold(16.), c).size().x > w - 13. {
+        part.pop();
+        cut = true
+    }
+    if cut {
+        part.push('…')
+    }
+    title(p, x, y, 16., c, part)
+}
+fn setup(ctx: &Context) {
+    let mut fonts = FontDefinitions::default();
+    fonts.font_data.insert(
+        "bricolage".into(),
+        FontData::from_static(include_bytes!("../ui/assets/Bricolage-ExtraBold.ttf")).into(),
+    );
+    let mut names = fonts.families[&FontFamily::Proportional].clone();
+    names.insert(0, "bricolage".into());
+    fonts
+        .families
+        .insert(FontFamily::Name("Chip".into()), names);
+    ctx.set_fonts(fonts);
+    let mut style = (*ctx.style()).clone();
+    style.visuals = Visuals::dark();
+    style.visuals.panel_fill = INK;
+    style.visuals.override_text_color = Some(PAPER);
+    style.visuals.extreme_bg_color = NAV;
+    style
+        .text_styles
+        .insert(TextStyle::Body, FontId::proportional(16.));
+    style.text_styles.insert(TextStyle::Button, bold(16.));
+    style.spacing.item_spacing = vec2(10., 10.);
+    style.spacing.button_padding = vec2(13., 9.);
+    style.visuals.widgets.inactive.bg_fill = TINT;
+    style.visuals.widgets.inactive.weak_bg_fill = TINT;
+    style.visuals.selection.bg_fill = Color32::from_rgb(58, 85, 140);
+    ctx.set_style(style);
+}
+enum Event {
+    Sample(V),
+    Done(String, Result<V>),
+}
+struct App {
+    sleep: TextureHandle,
+    wake: TextureHandle,
+    icon: TextureHandle,
+    tab: usize,
+    widget: bool,
+    compact: bool,
+    pinned: bool,
+    demo: bool,
+    filter: String,
+    choice: usize,
+    tx: Sender<Event>,
+    rx: Receiver<Event>,
+    data: V,
+    found: V,
+    confirm: Option<V>,
+    delay: usize,
+    busy: bool,
+    message: String,
+    answer: V,
+    plan: V,
+    metrics: V,
+    record: V,
+    old: bool,
+    playing: bool,
+    elapsed: f64,
+    time: Instant,
+    pair: usize,
+    more: bool,
+}
+impl App {
+    fn new(ctx: &Context, demo: bool, compact: bool, widget: bool) -> Self {
+        setup(ctx);
+        let (tx, rx) = mpsc::channel();
+        if !demo {
+            let tx = tx.clone();
+            let ctx = ctx.clone();
+            thread::spawn(move || {
+                let mut history = state::History::default();
+                let mut cpu = controls::Cpu::default();
+                let start = Instant::now();
+                loop {
+                    let mut v = state::snapshot();
+                    v["cpu"] = json!(cpu.sample());
+                    v["queue"] = queue::status();
+                    if !widget {
+                        history.observe(&mut v, start.elapsed().as_secs())
+                    }
+                    if tx.send(Event::Sample(v)).is_err() {
+                        break;
+                    }
+                    ctx.request_repaint();
+                    thread::sleep(Duration::from_secs(2));
+                }
+            });
+        }
+        Self {
+            sleep: load(ctx, include_bytes!("../ui/assets/idle.webp"), "Asleep"),
+            wake: load(ctx, include_bytes!("../ui/assets/awake.webp"), "Awake"),
+            icon: load(ctx, include_bytes!("../ui/assets/sleepyram.ico"), "Icon"),
+            tab: 0,
+            widget,
+            compact,
+            pinned: true,
+            demo,
+            filter: String::new(),
+            choice: 0,
+            tx,
+            rx,
+            data: if demo {
+                state::fixture()
+            } else {
+                json!({"rows":[],"mode":"Off","health":"Checking"})
+            },
+            found: if demo {
+                json!([{"agent":"Editor","server":"Files","mode":"direct","program":"files.exe"},{"agent":"Assistant","server":"Search","mode":"managed","program":"SleepyRAM.exe"}])
+            } else {
+                V::Null
+            },
+            confirm: None,
+            delay: 600,
+            busy: false,
+            message: String::new(),
+            answer: V::Null,
+            plan: V::Null,
+            metrics: V::Null,
+            record: serde_json::from_str(include_str!("../ui/evidence.json")).unwrap(),
+            old: false,
+            playing: false,
+            elapsed: 5.23,
+            time: Instant::now(),
+            pair: 0,
+            more: false,
+        }
+    }
+    fn chip(&self, p: &Painter, awake: bool, c: Pos2, size: f32) {
+        let t = if awake { &self.wake } else { &self.sleep };
+        let wh = t.size_vec2();
+        let r = Rect::from_center_size(c, wh * (size / wh.max_elem()));
+        p.image(t.id(), r, rect(0., 0., 1., 1.), Color32::WHITE);
+    }
+    fn run(&mut self, op: &str, ctx: &Context) {
+        if self.demo {
+            if matches!(op, "widget" | "dashboard") {
+                if let Ok(exe) = std::env::current_exe() {
+                    let _ = background(&exe)
+                        .args([
+                            "--demo",
+                            if op == "widget" {
+                                "--widget"
+                            } else {
+                                "--dashboard"
+                            },
+                        ])
+                        .spawn();
+                }
+            }
+            return;
+        }
+        if self.busy && op != "queue-stop" {
+            return;
+        }
+        self.message = if matches!(op, "focus:window" | "focus:game") {
+            "Switch to the target window within five seconds.".into()
+        } else {
+            "Working…".into()
+        };
+        self.busy = true;
+        let cmd = op.to_string();
+        let tx = self.tx.clone();
+        let ctx = ctx.clone();
+        thread::spawn(move || {
+            let r = match cmd.as_str() {
+                "inspect" => Ok(
+                    json!({"processes":host::inspect(),"metrics":agent::capacity(),"io":crate::sensors::rates()}),
+                ),
+                "advisor" => {
+                    let x = agent::capacity();
+                    advisor::ask(
+                        x["cpu"].as_u64().unwrap_or(0),
+                        x["free"].as_u64().unwrap_or(0),
+                        2,
+                        1024,
+                        0,
+                    )
+                }
+                "compare" => compare::pairs(5),
+                "unload" => Ok(host::unload()),
+                a if a.starts_with("audit:") => Ok(host::audit(std::path::Path::new(&a[6..]))),
+                a if a.starts_with("review:") || a.starts_with("run:") || a == "queue-stop" => {
+                    queue::action(a)
+                }
+                _ => controls::execute(&cmd),
+            };
+            let _ = tx.send(Event::Done(cmd, r));
+            ctx.request_repaint();
+        });
+    }
+    fn poll(&mut self) {
+        while let Ok(evt) = self.rx.try_recv() {
+            match evt {
+                Event::Sample(v) => self.data = v,
+                Event::Done(cmd, r) => {
+                    self.busy = false;
+                    match r {
+                        Err(e) => self.message = e,
+                        Ok(v) => {
+                            self.message = v["message"].as_str().unwrap_or("").to_owned();
+                            if v["servers"].is_array() {
+                                self.found = v["servers"].clone()
+                            }
+                            if cmd == "inspect" {
+                                self.metrics = v.clone()
+                            }
+                            if cmd.starts_with("review:") {
+                                self.plan = v.clone()
+                            }
+                            if cmd.starts_with("run:") {
+                                self.plan = V::Null
+                            }
+                            if matches!(cmd.as_str(), "advisor" | "compare" | "unload") {
+                                self.answer = v
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    fn toggle(&mut self, ctx: &Context) {
+        self.compact = !self.compact;
+        ctx.send_viewport_cmd(ViewportCommand::Maximized(false));
+        ctx.send_viewport_cmd(ViewportCommand::InnerSize(if self.compact {
+            vec2(840., 665.)
+        } else {
+            vec2(1200., 810.)
+        }));
+    }
+    fn activity(&mut self, ui: &mut Ui, w: f32, h: f32) {
+        let p = ui.painter().clone();
+        let ctx = ui.ctx().clone();
+        let rows = self.data["rows"].as_array().cloned().unwrap_or_default();
+        let n = rows.len();
+        let sleep = rows.iter().filter(|r| r["state"] == "asleep").count();
+        let awake = n - sleep;
+        let busy = rows.iter().filter(|r| r["state"] == "busy").count();
+        let mem = rows.iter().filter_map(|r| r["mib"].as_f64()).sum::<f64>();
+        let cpu = self.data["cpu"]
+            .as_u64()
+            .map(|n| format!("{n}%"))
+            .unwrap_or_else(|| "…".into());
+        let ram = self.data["free"]
+            .as_f64()
+            .map(|n| format!("{n:.1} GiB"))
+            .unwrap_or_else(|| "…".into());
+        let health = self.data["health"].as_str().unwrap_or("Unknown").to_owned();
+        let can = !self.demo && !self.busy && rows.iter().any(|r| r["eligible"] == true);
+        if self.widget {
+            p.rect_filled(rect(0., 0., w, 44.), 0., NAV);
+            if btn(ui, 6., 5., 108., 33., "SleepyRAM", 3, true) {
+                self.run("dashboard", &ctx)
+            }
+            text(
+                &p,
+                w * 0.49,
+                14.,
+                13.,
+                SUN,
+                if self.demo { "Demo" } else { "This PC" },
+            );
+            if btn(
+                ui,
+                w - 72.,
+                6.,
+                66.,
+                31.,
+                if self.pinned { "Unpin" } else { "Pin" },
+                0,
+                true,
+            ) {
+                self.pinned = !self.pinned;
+                ctx.send_viewport_cmd(ViewportCommand::WindowLevel(if self.pinned {
+                    WindowLevel::AlwaysOnTop
+                } else {
+                    WindowLevel::Normal
+                }))
+            }
+            let q = (h - 88.) * 0.5;
+            sky(&p, rect(0., 44., w, q));
+            for (i, (s, k)) in [
+                (sleep.to_string(), "Asleep"),
+                (awake.to_string(), "Awake"),
+                (cpu, "CPU"),
+                (ram, "Free RAM"),
+            ]
+            .iter()
+            .enumerate()
+            {
+                let x = w * 0.5 * (i % 2) as f32;
+                let y = 44. + (i / 2) as f32 * q + q * 0.5;
+                title(
+                    &p,
+                    x + 15.,
+                    y - 31.,
+                    if i < 2 { 36. } else { 25. },
+                    [PAPER, SUN, SKY, SKY][i],
+                    s,
+                );
+                title(&p, x + 16., y + 7., 15., DIM, k);
+                if i < 2 {
+                    self.chip(
+                        &p,
+                        i == 1,
+                        pos2(x + w * 0.353, y),
+                        f32::min(q * 0.95, w * 0.27),
+                    )
+                }
+            }
+            p.line_segment([pos2(w / 2., 44.), pos2(w / 2., h - 44.)], (1., LINE));
+            line(&p, 0., 44. + q, w);
+            p.rect_filled(rect(0., h - 44., w, 44.), 0., NAV);
+            text(
+                &p,
+                12.,
+                h - 30.,
+                13.,
+                DIM,
+                if self.message.is_empty() {
+                    format!("Regulator · {health}")
+                } else {
+                    self.message.chars().take(26).collect()
+                },
+            );
+            if btn(ui, w - 95., h - 38., 88., 32., "Nap idle", 0, can) {
+                self.run("nap", &ctx)
+            }
+            return;
+        }
+        let margin = 0.04 * w;
+        if btn(
+            ui,
+            w - 242.,
+            68.,
+            116.,
+            32.,
+            if self.compact {
+                "Wide view"
+            } else {
+                "2 × 2 view"
+            },
+            0,
+            true,
+        ) {
+            self.toggle(&ctx)
+        }
+        if btn(ui, w - 123., 68., 100., 32., "Widget", 0, true) {
+            self.run("widget", &ctx)
+        }
+        if self.compact {
+            let q = (h - 182.) * 0.5;
+            let split = w * 0.5;
+            sky(&p, rect(0., 106., w, q));
+            line(&p, 0., 106. + q, w);
+            p.line_segment([pos2(split, 106.), pos2(split, h - 76.)], (1., LINE));
+            for i in 0..2 {
+                let x = i as f32 * split;
+                let y = 106. + q * 0.5;
+                self.chip(
+                    &p,
+                    i == 1,
+                    pos2(x + split * 0.71, y),
+                    f32::min(q * 0.93, split * 0.51),
+                );
+                title(
+                    &p,
+                    x + margin,
+                    y - 77.,
+                    68.,
+                    if i == 0 { LAV } else { SUN },
+                    if i == 0 { sleep } else { awake },
+                );
+                title(
+                    &p,
+                    x + margin,
+                    y - 1.,
+                    22.,
+                    PAPER,
+                    if i == 0 { "Asleep" } else { "Awake" },
+                );
+                let names = rows
+                    .iter()
+                    .filter(|r| (r["state"] == "asleep") == (i == 0))
+                    .take(2)
+                    .filter_map(|r| r["server"].as_str())
+                    .collect::<Vec<_>>()
+                    .join(" · ");
+                fit(
+                    &p,
+                    x + margin,
+                    y + 39.,
+                    split * 0.41,
+                    DIM,
+                    if names.is_empty() { "No tools" } else { &names },
+                );
+                let a = ui
+                    .interact(
+                        rect(x, 106., split, q),
+                        Id::new(("tools", i)),
+                        Sense::click(),
+                    )
+                    .on_hover_cursor(CursorIcon::PointingHand);
+                if a.clicked() {
+                    self.choice = if i == 0 { 2 } else { 1 };
+                    self.filter.clear();
+                    self.toggle(&ctx)
+                }
+            }
+            let y = 106. + q * 1.5 - 74.;
+            let right = split + margin;
+            let len = split - 2. * margin;
+            title(&p, margin, y, 27., PAPER, "This PC");
+            title(&p, right, y, 27., PAPER, "Auto");
+            for (i, (k, v, frac)) in [
+                ("CPU", cpu, self.data["cpu"].as_f64().unwrap_or(0.) / 100.),
+                (
+                    "Free RAM",
+                    ram,
+                    self.data["free"].as_f64().unwrap_or(0.)
+                        / self.data["total"].as_f64().unwrap_or(1.),
+                ),
+            ]
+            .iter()
+            .enumerate()
+            {
+                let yy = y + 48. + i as f32 * 52.;
+                text(&p, margin, yy, 16., DIM, k);
+                p.text(
+                    pos2(split - margin, yy),
+                    Align2::RIGHT_TOP,
+                    v,
+                    bold(18.),
+                    SKY,
+                );
+                p.rect_filled(rect(margin, yy + 29., len, 5.), 0., LINE);
+                p.rect_filled(
+                    rect(margin, yy + 29., len * frac.clamp(0., 1.) as f32, 5.),
+                    0.,
+                    if i == 0 { SKY } else { LAV },
+                );
+            }
+            for (i, (name, value)) in [
+                ("Saved", self.data["mode"].as_str().unwrap_or("Off")),
+                ("Regulator", &health),
+                (
+                    "Focus",
+                    if self.data["protected"] == true {
+                        "Active"
+                    } else {
+                        "Inactive"
+                    },
+                ),
+            ]
+            .iter()
+            .enumerate()
+            {
+                let yy = y + 47. + i as f32 * 37.;
+                text(&p, right, yy, 16., DIM, name);
+                p.text(
+                    pos2(w - margin, yy),
+                    Align2::RIGHT_TOP,
+                    *value,
+                    bold(18.),
+                    if i == 1 && health != "Online" {
+                        SUN
+                    } else {
+                        SKY
+                    },
+                );
+            }
+            if ui
+                .interact(
+                    rect(split, 106. + q, split, q),
+                    Id::new("auto"),
+                    Sense::click(),
+                )
+                .clicked()
+            {
+                self.tab = 3
+            }
+            p.rect_filled(rect(0., h - 76., w, 76.), 0., NAV);
+            if btn(
+                ui,
+                margin,
+                h - 58.,
+                170.,
+                40.,
+                if n == 0 {
+                    "Connect tools"
+                } else {
+                    "Nap idle servers"
+                },
+                2,
+                n == 0 || can,
+            ) {
+                if n == 0 {
+                    self.tab = 1
+                } else {
+                    self.run("nap", &ctx)
+                }
+            }
+            text(
+                &p,
+                margin + 190.,
+                h - 45.,
+                15.,
+                DIM,
+                format!("{busy} working   ·   {mem:.1} MiB resident"),
+            );
+            return;
+        }
+        let top = 106.;
+        let bh = (h * 0.314).clamp(196., 270.);
+        sky(&p, rect(0., top, w, bh));
+        let center = pos2(w * 0.805, top + bh * 0.5);
+        for i in 0..2 {
+            let pts = (0..=90)
+                .map(|j| {
+                    let a = j as f32 * std::f32::consts::TAU / 90.;
+                    let x = a.cos() * w * 0.17;
+                    center
+                        + vec2(
+                            x,
+                            a.sin() * bh * 0.13 + x * (if i == 0 { 0.18 } else { -0.18 }),
+                        )
+                })
+                .collect();
+            p.add(Shape::line(
+                pts,
+                Stroke::new(1.0f32, Color32::from_white_alpha(74)),
+            ));
+        }
+        self.chip(&p, busy > 0, center, bh * 0.97);
+        title(
+            &p,
+            margin,
+            top + bh * 0.15,
+            (w * 0.048).min(60.),
+            PAPER,
+            if n == 0 {
+                "No servers connected".into()
+            } else {
+                format!("{sleep} of {n} servers asleep")
+            },
+        );
+        text(
+            &p,
+            margin,
+            top + bh * 0.46,
+            17.,
+            DIM,
+            if n == 0 {
+                "Choose one trusted local MCP tool to get started.".into()
+            } else {
+                format!("{awake} awake   ·   {busy} working   ·   {mem:.1} MiB resident")
+            },
+        );
+        if btn(
+            ui,
+            margin,
+            top + bh * 0.68,
+            163.,
+            42.,
+            if n == 0 {
+                "Connect tools"
+            } else {
+                "Nap idle servers"
+            },
+            2,
+            n == 0 || can,
+        ) {
+            if n == 0 {
+                self.tab = 1
+            } else {
+                self.run("nap", &ctx)
+            }
+        }
+        text(
+            &p,
+            margin + 185.,
+            top + bh * 0.68 + 13.,
+            14.,
+            DIM,
+            if self.demo {
+                "Demo only"
+            } else if n == 0 {
+                "Scan is read-only"
+            } else {
+                "Idle for at least a minute"
+            },
+        );
+        let y = top + bh + 16.;
+        for (i, s) in ["All", "Awake", "Asleep"].iter().enumerate() {
+            if btn(
+                ui,
+                margin + 85. * i as f32,
+                y,
+                80.,
+                35.,
+                s,
+                if self.choice == i { 1 } else { 3 },
+                true,
+            ) {
+                self.choice = i;
+            }
+        }
+        ui.put(
+            rect(w - margin - 232., y, 232., 36.),
+            TextEdit::singleline(&mut self.filter)
+                .hint_text("Find server or client")
+                .margin(Margin::same(8)),
+        );
+        let x = |f: f32| margin + f * (w - 2. * margin);
+        let compact = w < 950.;
+        for (i, (f, name)) in [
+            (0., "Server"),
+            (0.18, "Agent"),
+            (0.35, "Last 60 seconds"),
+            (0.57, "State"),
+            (0.735, "Resident"),
+            (0.89, "Hold"),
+        ]
+        .iter()
+        .enumerate()
+        {
+            title(
+                &p,
+                x(*f),
+                y + 57.,
+                if compact { 13. } else { 15. },
+                LAV,
+                if !compact && i == 4 {
+                    "Resident memory"
+                } else {
+                    *name
+                },
+            );
+        }
+        line(&p, margin, y + 86., w - 2. * margin);
+        let area = rect(margin, y + 88., w - 2. * margin, h - y - 88.);
+        ui.scope_builder(UiBuilder::new().max_rect(area), |ui| {
+            ScrollArea::vertical().show(ui, |ui| {
+                let query = self.filter.to_lowercase();
+                let mut shown = 0;
+                for r in &rows {
+                    let s = r["state"].as_str().unwrap_or("");
+                    let name = r["server"].as_str().unwrap_or("");
+                    let client = r["client"].as_str().unwrap_or("");
+                    if (self.choice != 0 && (self.choice == 2) != (s == "asleep"))
+                        || !format!("{name} {client}").to_lowercase().contains(&query)
+                    {
+                        continue;
+                    }
+                    shown += 1;
+                    let row = ui.allocate_space(vec2(area.width() - 12., 47.)).1;
+                    let y = row.top() + 13.;
+                    let p = ui.painter().clone();
+                    fit(&p, margin, y, x(0.175) - margin, PAPER, name);
+                    fit(&p, x(0.18), y, x(0.35) - x(0.18), DIM, client);
+                    let mut last: Option<(Pos2, usize, f32)> = None;
+                    for a in r["trace"].as_array().into_iter().flatten() {
+                        let t = a[0].as_f64().unwrap_or(0.) as f32;
+                        let state = a[1].as_u64().unwrap_or(0) as usize;
+                        let pt = pos2(x(0.35 + 0.19 * (1. - t / 60.)), y + 17. - 8. * state as f32);
+                        if let Some((prev, l, sec)) = last {
+                            if sec - t < 5. {
+                                p.add(Shape::line(
+                                    vec![prev, pos2(pt.x, prev.y), pt],
+                                    (2., [LAV, SKY, SUN][l]),
+                                ));
+                            }
+                        }
+                        last = Some((pt, state, t));
+                    }
+                    if let Some((pt, l, _)) = last {
+                        p.circle_filled(pt, 2.5, [LAV, SKY, SUN][l]);
+                    }
+                    let held = r["held"].as_u64().unwrap_or(0);
+                    let label = match s {
+                        "busy" => "Working".into(),
+                        "asleep" => "Asleep".into(),
+                        _ if r["connected"] == true => "Connected".into(),
+                        _ if held > 0 => format!("Held {}m", held.div_ceil(60)),
+                        _ => format!("Idle {}s", r["idle"]),
+                    };
+                    title(
+                        &p,
+                        x(0.57),
+                        y,
+                        if compact { 14. } else { 16. },
+                        match s {
+                            "busy" => SUN,
+                            "awake" => SKY,
+                            _ => LAV,
+                        },
+                        label,
+                    );
+                    text(
+                        &p,
+                        x(0.735),
+                        y,
+                        14.,
+                        DIM,
+                        if s == "asleep" {
+                            "—".into()
+                        } else {
+                            r["mib"]
+                                .as_f64()
+                                .map(|n| format!("{n:.1} MiB"))
+                                .unwrap_or_else(|| "—".into())
+                        },
+                    );
+                    if s != "asleep" && r["timed"] == true && r["connected"] != true {
+                        let rct = rect(x(0.88), y - 6., 72., 31.);
+                        let b =
+                            ui.interact(rct, Id::new(("hold", r["id"].as_u64())), Sense::click());
+                        title(
+                            &p,
+                            rct.left() + 6.,
+                            y,
+                            14.,
+                            SKY,
+                            if held > 0 { "Release" } else { "15 min" },
+                        );
+                        if b.clicked() {
+                            self.run(
+                                &format!(
+                                    "{}:{}",
+                                    if held > 0 { "release" } else { "hold" },
+                                    r["id"]
+                                ),
+                                &ctx,
+                            )
+                        }
+                    }
+                    line(&p, margin, row.bottom() + 4., area.width());
+                }
+                if shown == 0 {
+                    ui.add_space(18.);
+                    ui.label(if n == 0 {
+                        "Open Connect tools, then restart your agent."
+                    } else {
+                        "No matches. Try All or clear the search."
+                    });
+                }
+            });
+        });
+    }
+    fn replay(&mut self, ui: &mut Ui, w: f32, h: f32) {
+        let p = ui.painter().clone();
+        let margin = w * 0.045;
+        let samples = &self.record[if self.old { "samples" } else { "latest" }];
+        let start = samples[0]["time"].as_f64().unwrap();
+        let mid = samples[1]["time"].as_f64().unwrap() - start;
+        let end = samples[2]["time"].as_f64().unwrap() - start;
+        if self.playing {
+            self.elapsed = (self.elapsed + self.time.elapsed().as_secs_f64() * 2.).min(end);
+            self.time = Instant::now();
+            if self.elapsed >= end {
+                self.playing = false
+            }
+            ui.ctx().request_repaint_after(Duration::from_millis(33))
+        }
+        let i = if self.elapsed >= end {
+            2
+        } else if self.elapsed >= mid {
+            1
+        } else {
+            0
+        };
+        let bh = (w * 0.30).clamp(256., 340.);
+        let offset = ui.cursor().top();
+        let y = offset;
+        sky(&p, rect(0., y, w, bh));
+        let fs = (w * 0.057).clamp(42., 72.);
+        title(&p, margin, y + 22., fs, PAPER, "One file.");
+        title(&p, margin, y + 22. + fs, fs, SKY, "One wake-up.");
+        let by = y + 35. + 2. * fs;
+        text(
+            &p,
+            margin,
+            by,
+            16.,
+            PAPER,
+            "Only A wrote and read the test file.",
+        );
+        text(&p, margin, by + 23., 16., PAPER, "B and C stayed asleep.");
+        text(
+            &p,
+            margin,
+            by + 59.,
+            14.,
+            DIM,
+            "Three synthetic servers  ·  Windows  ·  5 s timeout",
+        );
+        text(
+            &p,
+            margin,
+            by + 82.,
+            14.,
+            SKY,
+            if self.old {
+                "Original Python gateway"
+            } else {
+                "Updated Python gateway"
+            },
+        );
+        let center = pos2(w * 0.727, y + bh * 0.44);
+        for tilt in [-0.22, 0.22] {
+            p.add(Shape::line(
+                (0..=96)
+                    .map(|i| {
+                        let a = i as f32 * std::f32::consts::TAU / 96.;
+                        let dx = w * 0.235 * a.cos();
+                        center + vec2(dx, bh * 0.153 * a.sin() + dx * tilt)
+                    })
+                    .collect(),
+                (1., Color32::from_white_alpha(100)),
+            ));
+        }
+        for (j, offset) in [-0.16, 0., 0.16].iter().enumerate() {
+            let active = i == 1 && j == 1;
+            let size = if j == 1 {
+                (w * 0.19).min(209.)
+            } else {
+                (w * 0.108).min(123.)
+            };
+            let c = center + vec2(w * offset, if j == 1 { -13. } else { 37. });
+            self.chip(&p, active, c, size);
+            p.text(
+                pos2(c.x, c.y + size / 2.),
+                Align2::CENTER_TOP,
+                ["Tool B", "Tool A", "Tool C"][j],
+                bold(17.),
+                PAPER,
+            );
+            p.text(
+                pos2(c.x, c.y + size / 2. + 21.),
+                Align2::CENTER_TOP,
+                if active { "Awake" } else { "Asleep" },
+                bold(14.),
+                if active { SUN } else { LAV },
+            );
+        }
+        let y = y + bh + 15.;
+        title(
+            &p,
+            margin,
+            y,
+            22.,
+            PAPER,
+            [
+                "All three tools were asleep.",
+                "Tool A passed the file check.",
+                "All three were asleep again.",
+            ][i],
+        );
+        text(
+            &p,
+            margin,
+            y + 32.,
+            15.,
+            DIM,
+            format!(
+                "Recorded at {:.2} s   ·   Replay at 2× speed",
+                samples[i]["time"].as_f64().unwrap()
+            ),
+        );
+        p.text(
+            pos2(w - margin, y),
+            Align2::RIGHT_TOP,
+            format!("{:.1} MiB", samples[i]["memory"].as_f64().unwrap()),
+            bold(29.),
+            SKY,
+        );
+        p.text(
+            pos2(w - margin, y + 34.),
+            Align2::RIGHT_TOP,
+            "Combined private memory",
+            FontId::proportional(14.),
+            DIM,
+        );
+        if btn(
+            ui,
+            margin,
+            y + 73.,
+            130.,
+            39.,
+            if self.playing {
+                "Pause"
+            } else if self.elapsed >= end {
+                "Replay"
+            } else {
+                "Play test"
+            },
+            2,
+            true,
+        ) {
+            if self.elapsed >= end {
+                self.elapsed = 0.;
+            }
+            self.playing = !self.playing;
+            self.time = Instant::now()
+        }
+        let x = margin + 187.;
+        let len = w - margin - 49. - x;
+        line(&p, x, y + 82., len);
+        p.line_segment(
+            [
+                pos2(x, y + 82.),
+                pos2(x + len * (self.elapsed / end) as f32, y + 82.),
+            ],
+            (3., SUN),
+        );
+        for (k, t) in [0., mid, end].iter().enumerate() {
+            let cx = x + len * (*t / end) as f32;
+            p.circle_filled(pos2(cx, y + 82.), 6., if i == k { SUN } else { LAV });
+            if btn(
+                ui,
+                cx - 50.,
+                y + 91.,
+                100.,
+                28.,
+                ["Asleep", "Awake", "Asleep"][k],
+                if k == i { 3 } else { 0 },
+                true,
+            ) {
+                self.playing = false;
+                self.elapsed = *t;
+            }
+        }
+        let y = y + 134.;
+        if btn(
+            ui,
+            margin,
+            y,
+            174.,
+            32.,
+            if self.old {
+                "View update"
+            } else {
+                "View original"
+            },
+            1,
+            true,
+        ) {
+            self.old = !self.old;
+            self.playing = false;
+            self.elapsed = if self.old { 4.28 } else { 5.23 };
+            self.pair = 0;
+        }
+        text(
+            &p,
+            margin + 196.,
+            y + 7.,
+            15.,
+            DIM,
+            "Python gateway tests. These figures do not measure the Rust build.",
+        );
+        let y = y + 59.;
+        title(
+            &p,
+            margin,
+            y,
+            29.,
+            PAPER,
+            if self.old {
+                "Original vs. direct"
+            } else {
+                "Updated vs. original"
+            },
+        );
+        for k in 0..6 {
+            let label = if k == 0 {
+                "Median".into()
+            } else {
+                k.to_string()
+            };
+            if btn(
+                ui,
+                w - margin - 309.
+                    + if k == 0 {
+                        0.
+                    } else {
+                        83. + (k - 1) as f32 * 45.
+                    },
+                y,
+                if k == 0 { 80. } else { 40. },
+                33.,
+                &label,
+                if self.pair == k { 1 } else { 3 },
+                true,
+            ) {
+                self.pair = k
+            }
+        }
+        let data = &self.record[if self.old { "runs" } else { "updates" }][self.pair];
+        for col in 0..2 {
+            let x = margin + w * 0.48 * col as f32;
+            let ww = w * 0.43;
+            title(
+                &p,
+                x,
+                y + 60.,
+                20.,
+                SKY,
+                if col == 0 {
+                    "After idle"
+                } else {
+                    "While awake"
+                },
+            );
+            let count = if self.old { 2 } else { 3 };
+            for k in 0..count {
+                let n = data[k + col * count].as_f64().unwrap();
+                let yy = y + 101. + k as f32 * 34.;
+                text(&p, x, yy, 15., PAPER, ["Direct", "Original", "Updated"][k]);
+                let len = ww - 175.;
+                p.rect_filled(rect(x + 74., yy + 5., len, 10.), 0., LINE);
+                p.rect_filled(
+                    rect(x + 74., yy + 5., len * n as f32 / 400., 10.),
+                    0.,
+                    [LAV, SUN, SKY][k],
+                );
+                p.text(
+                    pos2(x + ww, yy),
+                    Align2::RIGHT_TOP,
+                    format!("{n:.2} MiB"),
+                    bold(15.),
+                    PAPER,
+                );
+            }
+        }
+        let y = y + 217.;
+        text(
+            &p,
+            margin,
+            y,
+            16.,
+            DIM,
+            if self.old {
+                "Median re-wake took 251 ms. The slowest of 15 took 964 ms."
+            } else {
+                "Median re-wake took 235 ms, up from 205 ms. A warm echo fell from 3.98 to 2.92 ms."
+            },
+        );
+        text(
+            &p,
+            margin,
+            y + 25.,
+            16.,
+            DIM,
+            "The separate real-server check showed no idle memory improvement.",
+        );
+        if btn(
+            ui,
+            margin,
+            y + 59.,
+            173.,
+            34.,
+            if self.more {
+                "Hide method"
+            } else {
+                "How we tested"
+            },
+            1,
+            true,
+        ) {
+            self.more = !self.more
+        }
+        if self.more {
+            text(&p,margin,y+109.,15.,PAPER,"Five paired trials. Each server allocated 96 MiB. Totals include gateway processes.");
+            text(
+                &p,
+                margin,
+                y + 135.,
+                15.,
+                PAPER,
+                "The test used a five-second timeout. Normal operation defaults to ten minutes.",
+            );
+        }
+        ui.set_min_height((y - offset + if self.more { 185. } else { 130. }).max(h));
+    }
+    fn page(&mut self, ui: &mut Ui) {
+        let ctx = ui.ctx().clone();
+        let ready = !self.demo && !self.busy;
+        ui.spacing_mut().item_spacing = vec2(10., 12.);
+        let heading = |ui: &mut Ui, s: &str| {
+            ui.label(RichText::new(s).font(bold(39.)).color(PAPER));
+        };
+        let label = |ui: &mut Ui, s: &str| {
+            ui.label(RichText::new(s).font(bold(22.)).color(SKY));
+        };
+        if self.tab == 1 {
+            heading(ui, "Connect one tool.");
+            ui.label("Scan local settings and choose a trusted MCP server that can restart without losing work. Keep browser sessions and long-running jobs connected directly.");
+            ui.horizontal_wrapped(|ui| {
+                if ui.add_enabled(ready, Button::new("Scan this PC")).clicked() {
+                    self.run("scan", &ctx)
+                }
+                ui.label("Sleep after");
+                for (v, s) in [
+                    (60, "1 min"),
+                    (300, "5 min"),
+                    (600, "10 min"),
+                    (1800, "30 min"),
+                ] {
+                    ui.selectable_value(&mut self.delay, v, s);
+                }
+            });
+            ui.colored_label(
+                SUN,
+                if self.demo {
+                    "Example tools only. Scanning and changes are disabled."
+                } else {
+                    "Scanning is read-only. Close your agent before changing a connection."
+                },
+            );
+            let items = self.found.as_array().cloned().unwrap_or_default();
+            if self.found.is_array() && items.is_empty() {
+                ui.label(
+                    "No supported entries found. Configure a local MCP server in your agent first.",
+                );
+            }
+            for item in items {
+                ui.separator();
+                ui.horizontal_wrapped(|ui| {
+                    let action = match item["mode"].as_str() {
+                        Some("managed") => "Restore",
+                        Some("migrate") => "Upgrade",
+                        _ => "Connect",
+                    };
+                    if ui
+                        .add_enabled(ready && item["reason"] == "", Button::new(action))
+                        .clicked()
+                    {
+                        self.confirm = Some(item.clone())
+                    }
+                    label(ui, item["server"].as_str().unwrap_or("?"));
+                    ui.label(format!(
+                        "{}   ·   {}   ·   {}",
+                        item["agent"].as_str().unwrap_or(""),
+                        item["program"].as_str().unwrap_or(""),
+                        item["scope"].as_str().unwrap_or("User")
+                    ));
+                    if let Some(reason) = item["reason"].as_str() {
+                        ui.colored_label(SUN, reason);
+                    }
+                });
+            }
+        } else if self.tab == 3 {
+            heading(ui, "Behind the scenes.");
+            ui.horizontal_wrapped(|ui| {
+                for (k, key) in [
+                    ("Saved Auto", "mode"),
+                    ("Regulator", "health"),
+                    ("Focus", "focus"),
+                ] {
+                    ui.label(k);
+                    label(ui, self.data[key].as_str().unwrap_or("Off"));
+                    ui.add_space(15.);
+                }
+            });
+            ui.label(
+                "A saved preference can outlast a heartbeat. Gateways work independently of Auto.",
+            );
+            ui.separator();
+            label(ui, "Open SleepyRAM in");
+            let view = self.data["view"].as_str().unwrap_or("wide").to_owned();
+            ui.horizontal_wrapped(|ui| {
+                for (key, name) in [("wide", "Wide"), ("compact", "2 × 2"), ("widget", "Widget")] {
+                    if ui
+                        .add_enabled(ready, Button::new(name).selected(view == key))
+                        .clicked()
+                    {
+                        self.run(&format!("view:{key}"), &ctx)
+                    }
+                }
+                if ui.button("Open widget").clicked() {
+                    self.run("widget", &ctx)
+                }
+            });
+            ui.separator();
+            label(ui, "Auto");
+            ui.label("Local Auto protects games and creative work, adjusts eligible workers and requests idle naps under memory pressure. Auto runs until stopped or signed out.");
+            ui.horizontal_wrapped(|ui| {
+                for (s, op) in [
+                    ("Start local", "auto:local"),
+                    ("Stop Auto", "auto:off"),
+                    ("Auto + Codex", "auto:codex"),
+                ] {
+                    if ui.add_enabled(ready, Button::new(s)).clicked() {
+                        if op == "auto:codex" {
+                            self.confirm = Some(json!({"op":op}))
+                        } else {
+                            self.run(op, &ctx)
+                        }
+                    }
+                }
+            });
+            label(ui, "Protect your work");
+            ui.label("For Window or Game, switch to your target within five seconds. Manual focus stays active until cleared.");
+            ui.horizontal_wrapped(|ui| {
+                for (s, op) in [
+                    ("Manual", "focus:manual"),
+                    ("Window", "focus:window"),
+                    ("Game", "focus:game"),
+                    ("Clear", "focus:off"),
+                ] {
+                    if ui.add_enabled(ready, Button::new(s)).clicked() {
+                        self.run(op, &ctx)
+                    }
+                }
+            });
+            if self.data["live"].is_object() {
+                let live = &self.data["live"];
+                ui.label(format!(
+                    "Foreground category   {}     ·     Priority adjustments   {}",
+                    live["category"].as_str().unwrap_or("other"),
+                    live["adjusted"]
+                ));
+                if live["frames"].is_object() {
+                    ui.label(format!(
+                        "{} FPS   ·   p99 {} ms",
+                        live["frames"]["fps"], live["frames"]["p99"]
+                    ));
+                }
+            }
+            ui.separator();
+            label(ui, "Job queue");
+            ui.label("Only use trusted JSON plans. Commands run with your permissions and may change files or access the network.");
+            ui.horizontal_wrapped(|ui| {
+                if ui.add_enabled(ready, Button::new("Review plan")).clicked() {
+                    if let Some(file) = rfd::FileDialog::new()
+                        .add_filter("JSON", &["json"])
+                        .pick_file()
+                    {
+                        self.plan = V::Null;
+                        if file.metadata().is_ok_and(|m| m.len() < 262144) {
+                            if let Ok(src) = std::fs::read_to_string(file) {
+                                self.run(&format!("review:{src}"), &ctx)
+                            }
+                        } else {
+                            self.message = "Choose a plan under 256 KiB.".into()
+                        }
+                    }
+                }
+                if self.data["queue"]["active"] == true && ui.button("Stop queue").clicked() {
+                    self.run("queue-stop", &ctx)
+                }
+                ui.label(self.data["queue"]["text"].as_str().unwrap_or(""));
+            });
+            if self.plan.is_object() {
+                ui.monospace(serde_json::to_string_pretty(&self.plan["jobs"]).unwrap());
+                if ui
+                    .add_enabled(ready, Button::new("Run reviewed jobs"))
+                    .clicked()
+                {
+                    self.run(
+                        &format!("run:{}", self.plan["token"].as_str().unwrap()),
+                        &ctx,
+                    )
+                }
+            }
+        } else {
+            heading(ui, "On this PC");
+            ui.label("Process names stay local. Inspect a folder to count entries without reading file contents.");
+            ui.horizontal_wrapped(|ui| {
+                if ui
+                    .add_enabled(ready, Button::new("Read resources"))
+                    .clicked()
+                {
+                    self.run("inspect", &ctx)
+                }
+                if ui
+                    .add_enabled(ready, Button::new("Inspect folder"))
+                    .clicked()
+                {
+                    if let Some(path) = rfd::FileDialog::new().pick_folder() {
+                        self.run(&format!("audit:{}", path.display()), &ctx)
+                    }
+                }
+                if ui.add_enabled(ready, Button::new("Ask Codex")).clicked() {
+                    self.confirm = Some(json!({"op":"advisor"}));
+                }
+                if ui.add_enabled(ready, Button::new("Free VRAM")).clicked() {
+                    self.confirm = Some(json!({"op":"unload"}));
+                }
+                if ui.add_enabled(ready, Button::new("Compare jobs")).clicked() {
+                    self.run("compare", &ctx)
+                }
+            });
+            if self.answer.is_object() {
+                if let Some(rows) = self.answer["pairs"].as_array() {
+                    label(ui, "Six verified vector jobs per batch");
+                    for (i, r) in rows.iter().enumerate() {
+                        ui.label(format!(
+                            "Pair {}     Parallel {:.3} s     Bounded {:.3} s",
+                            i + 1,
+                            r["parallel"]["seconds"].as_f64().unwrap(),
+                            r["bounded"]["seconds"].as_f64().unwrap()
+                        ));
+                    }
+                } else if self.answer["why"].is_string() {
+                    ui.label(self.answer["why"].as_str().unwrap());
+                    ui.label(self.answer["next_measurement"].as_str().unwrap_or(""));
+                } else {
+                    ui.label(format!(
+                        "Unload requests   {}     Free before   {} MiB     After   {} MiB",
+                        self.answer["asked"],
+                        self.answer["free_before_mib"],
+                        self.answer["free_after_mib"]
+                    ));
+                }
+            }
+            ui.separator();
+            if self.metrics.is_object() {
+                let m = &self.metrics["metrics"];
+                label(
+                    ui,
+                    &format!(
+                        "CPU {}%     RAM {} MiB free     {} leases",
+                        m["cpu"], m["free"], m["leases"]
+                    ),
+                );
+                let rates = &self.metrics["io"];
+                let rate = |k: &str| {
+                    rates[k]
+                        .as_f64()
+                        .map(|v| format!("{v:.1}"))
+                        .unwrap_or_else(|| "—".into())
+                };
+                ui.label(format!(
+                    "Disk read {} MiB/s   ·   Write {} MiB/s   ·   Network {} MiB/s",
+                    rate("read"),
+                    rate("write"),
+                    rate("network")
+                ));
+                let g = &m["gpu"];
+                if g.is_object() {
+                    ui.label(format!(
+                        "GPU {}%   ·   VRAM {} MiB free   ·   {} °C",
+                        g["busy"], g["free"], g["temp"]
+                    ));
+                }
+                ui.label(
+                    "Pin a trusted worker until it exits or you clear focus. Auto must be running.",
+                );
+                for row in self.metrics["processes"]
+                    .as_array()
+                    .cloned()
+                    .unwrap_or_default()
+                {
+                    ui.horizontal(|ui| {
+                        if ui.add_enabled(ready, Button::new("Pin")).clicked() {
+                            self.run(&format!("focus:{}", row[1]), &ctx)
+                        }
+                        ui.label(format!(
+                            "{} MiB     {}     PID {}",
+                            row[0],
+                            row[2].as_str().unwrap_or(""),
+                            row[1]
+                        ));
+                    });
+                }
+            } else {
+                ui.colored_label(
+                    DIM,
+                    "Choose Read resources to see CPU, RAM, GPU and local processes.",
+                );
+            }
+        }
+    }
+    fn confirmation(&mut self, ctx: &Context) {
+        if let Some(v) = self.confirm.clone() {
+            let op = v["op"].as_str().unwrap_or("");
+            let msg=match op{
+ "unload"=>"Request model unload from Ollama and ComfyUI on this PC? This may interrupt local work.".to_string(),
+ "advisor"|"auto:codex"=>format!("{} uses the signed-in Codex CLI. It sends CPU, RAM, GPU and job estimates for advice. Usage limits apply. No process names or file paths are included.",if op=="advisor"{"One request"}else{"Automatic advice during sustained pressure"}),
+ _=>format!("{} {} in {}? Close the agent first. SleepyRAM backs up local settings before writing. Restart the agent after the change.",if v["mode"]=="managed"{"Restore the direct launch for"}else{"Connect"},v["server"].as_str().unwrap_or(""),v["agent"].as_str().unwrap_or(""))
+ };
+            e::Modal::new(Id::new("Confirm")).show(ctx, |ui| {
+                ui.set_width(405.);
+                ui.heading("Review change");
+                ui.label(msg);
+                ui.horizontal(|ui| {
+                    if ui.button("Cancel").clicked() {
+                        self.confirm = None
+                    }
+                    if ui.button("Confirm").clicked() {
+                        self.confirm = None;
+                        if op.is_empty() {
+                            self.run(
+                                &format!(
+                                    "change:{}:{}",
+                                    v["token"].as_str().unwrap_or(""),
+                                    self.delay
+                                ),
+                                ctx,
+                            )
+                        } else {
+                            self.run(op, ctx)
+                        }
+                    }
+                });
+            });
+        }
+    }
+    fn paint(&mut self, ctx: &Context) {
+        self.poll();
+        CentralPanel::default()
+            .frame(e::Frame::NONE.fill(INK))
+            .show(ctx, |ui| {
+                let w = ui.max_rect().width();
+                let h = ui.max_rect().height();
+                let p = ui.painter().clone();
+                if self.widget {
+                    self.activity(ui, w, h);
+                    return;
+                }
+                p.rect_filled(rect(0., 0., w, 63.), 0., NAV);
+                p.image(
+                    self.icon.id(),
+                    rect(18., 12., 39., 39.),
+                    rect(0., 0., 1., 1.),
+                    Color32::WHITE,
+                );
+                title(&p, 63., 18., 22., PAPER, "Sleepy");
+                let a = p.layout_no_wrap("Sleepy".into(), bold(22.), PAPER).size().x;
+                title(&p, 63. + a, 18., 22., SKY, "RAM");
+                let narrow = w < 955.;
+                let mut x = if narrow { 198. } else { w * 0.235 };
+                for (i, s) in [
+                    "Activity",
+                    "Connect tools",
+                    "Test results",
+                    "Controls",
+                    "This PC",
+                ]
+                .iter()
+                .enumerate()
+                {
+                    let width = p.layout_no_wrap((*s).into(), bold(16.), PAPER).size().x
+                        + if narrow { 20. } else { 30. };
+                    if btn(
+                        ui,
+                        x,
+                        11.,
+                        width,
+                        41.,
+                        s,
+                        if self.tab == i { 0 } else { 3 },
+                        true,
+                    ) {
+                        self.tab = i;
+                        self.playing = false;
+                        self.message.clear();
+                    }
+                    if self.tab == i {
+                        p.rect_filled(rect(x + 6., 60., width - 12., 3.), 0., SKY);
+                    }
+                    x += width;
+                }
+                p.text(
+                    pos2(w - 17., 32.),
+                    Align2::RIGHT_CENTER,
+                    if self.tab == 2 {
+                        "Replay"
+                    } else if self.demo {
+                        "Demo"
+                    } else {
+                        "Local"
+                    },
+                    bold(14.),
+                    SUN,
+                );
+                line(&p, 0., 63., w);
+                if self.tab == 0 {
+                    self.activity(ui, w, h)
+                } else {
+                    let r = if self.tab == 2 {
+                        rect(0., 64., w, h - 64.)
+                    } else {
+                        rect(w * 0.05, 84., w * 0.90, h - 100.)
+                    };
+                    ui.scope_builder(UiBuilder::new().max_rect(r), |ui| {
+                        ScrollArea::vertical()
+                            .id_salt(self.tab)
+                            .auto_shrink([false, false])
+                            .show(ui, |ui| {
+                                if self.tab == 2 {
+                                    self.replay(ui, w, h - 64.)
+                                } else {
+                                    self.page(ui)
+                                }
+                            });
+                    });
+                }
+                if !self.message.is_empty() {
+                    let r = rect(0., h - 39., w, 39.);
+                    p.rect_filled(r, 0., NAV);
+                    text(&p, 18., h - 30., 15., SUN, &self.message);
+                }
+            });
+        self.confirmation(ctx)
+    }
+}
+pub fn launch(args: &[String]) -> crate::runtime::Result<()> {
+    let has = |s: &str| args.iter().any(|v| v == s);
+    let demo = has("--demo") || has("--self-test");
+    let view = if args.is_empty() {
+        controls::launch_view()
+    } else {
+        String::new()
+    };
+    let widget = has("--widget") || has("widget") || view == "widget";
+    let compact = has("--grid") || view == "compact";
+    let size = if widget {
+        vec2(332., 302.)
+    } else if compact {
+        vec2(840., 665.)
+    } else {
+        vec2(1200., 810.)
+    };
+    if has("--self-test") {
+        return offline(args, compact, widget, size);
+    }
+    let mut vp = ViewportBuilder::default()
+        .with_inner_size(size)
+        .with_min_inner_size(if widget {
+            vec2(300., 285.)
+        } else {
+            vec2(780., 550.)
+        })
+        .with_title(if widget {
+            "SleepyRAM widget"
+        } else {
+            "SleepyRAM"
+        });
+    if widget {
+        vp = vp.with_always_on_top()
+    }
+    let im = ::image::load_from_memory(include_bytes!("../ui/assets/sleepyram.ico"))
+        .unwrap()
+        .into_rgba8();
+    vp = vp.with_icon(IconData {
+        width: im.width(),
+        height: im.height(),
+        rgba: im.into_raw(),
+    });
+    let ctx = Context::default();
+    software::run(App::new(&ctx, demo, compact, widget), ctx, vp)
+}
+
+// Replay the same egui painter in memory. No OS window or real configuration access.
+fn offline(args: &[String], compact: bool, widget: bool, mut size: Vec2) -> Result<()> {
+    let ctx = Context::default();
+    let mut app = App::new(&ctx, true, compact, widget);
+    let value = |k: &str| args.windows(2).find(|a| a[0] == k).map(|a| a[1].as_str());
+    if let Some(s) = value("--tab") {
+        app.tab = s.parse::<usize>().unwrap_or(0).min(4)
+    }
+    if args.iter().any(|a| a == "--small") {
+        size = if widget {
+            vec2(300., 285.)
+        } else {
+            vec2(780., 550.)
+        }
+    }
+    app.elapsed = 5.23;
+    let mut textures = std::collections::HashMap::new();
+    for frame in 0..3 {
+        let input = RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
+            time: Some(frame as f64 * 0.02),
+            ..Default::default()
+        };
+        let out = ctx.run(input, |ctx| app.paint(ctx));
+        software::upload(&mut textures, out.textures_delta.set)?;
+        if frame == 2 {
+            let shapes = ctx.tessellate(out.shapes, 1.);
+            if shapes.is_empty()
+                || app.data["rows"].as_array().unwrap().len() != 8
+                || app.data["health"] != "Stale heartbeat"
+            {
+                return Err("Invalid fixture".into());
+            }
+            if let Some(path) = value("--png") {
+                let target = std::path::Path::new(path);
+                if target.exists() || !target.extension().is_some_and(|s| s == "png") {
+                    return Err("Use a new PNG filename".into());
+                }
+                software::raster(&textures, shapes, size, 1.)
+                    .save(target)
+                    .map_err(|e| e.to_string())?;
+            }
+        }
+    }
+    Ok(())
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn click(app: &mut App, ctx: &Context, x: f32, y: f32) {
+        let pos = pos2(x, y);
+        for state in [None, Some(true), Some(false)] {
+            let mut input = RawInput {
+                screen_rect: Some(rect(0., 0., 840., 665.)),
+                ..Default::default()
+            };
+            input.events.push(e::Event::PointerMoved(pos));
+            if let Some(pressed) = state {
+                input.events.push(e::Event::PointerButton {
+                    pos,
+                    button: PointerButton::Primary,
+                    pressed,
+                    modifiers: Modifiers::NONE,
+                })
+            }
+            let _ = ctx.run(input, |ctx| app.paint(ctx));
+        }
+    }
+    #[test]
+    fn navigation() {
+        let ctx = Context::default();
+        let mut app = App::new(&ctx, true, true, false);
+        click(&mut app, &ctx, 144., 178.);
+        assert!(!app.compact);
+        assert_eq!(app.choice, 2);
+        click(&mut app, &ctx, 449., 30.);
+        assert_eq!(app.tab, 2);
+        click(&mut app, &ctx, 103., 427.);
+        assert!(app.playing);
+        click(&mut app, &ctx, 538., 30.);
+        assert_eq!(app.tab, 3);
+        assert!(!app.playing);
+        click(&mut app, &ctx, 330., 30.);
+        assert_eq!(app.tab, 1);
+        click(&mut app, &ctx, 234., 30.);
+        assert_eq!(app.tab, 0);
+        click(&mut app, &ctx, 650., 84.);
+        assert!(app.compact);
+    }
+    #[test]
+    fn widget_pin() {
+        let ctx = Context::default();
+        let mut app = App::new(&ctx, true, false, true);
+        click(&mut app, &ctx, 807., 22.);
+        assert!(!app.pinned);
+    }
+}

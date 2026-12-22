@@ -1,0 +1,523 @@
+[
+  {
+    "id": "claude-code",
+    "name": "Claude Code",
+    "manual": false,
+    "fmt": "json",
+    "paths": {
+      "all": [
+        "~/.claude.json"
+      ]
+    },
+    "containers": [
+      [
+        "mcpServers"
+      ],
+      [
+        "projects",
+        "*",
+        "mcpServers"
+      ]
+    ]
+  },
+  {
+    "id": "claude-desktop",
+    "name": "Claude Desktop",
+    "manual": false,
+    "fmt": "json",
+    "paths": {
+      "all": [
+        "{appcfg}/Claude/claude_desktop_config.json"
+      ]
+    },
+    "containers": [
+      [
+        "mcpServers"
+      ]
+    ]
+  },
+  {
+    "id": "codex",
+    "name": "OpenAI Codex CLI, IDE and app",
+    "manual": false,
+    "fmt": "toml",
+    "paths": {
+      "all": [
+        "{codex_home}/config.toml"
+      ]
+    },
+    "containers": [
+      [
+        "mcp_servers"
+      ]
+    ]
+  },
+  {
+    "id": "cursor",
+    "name": "Cursor IDE and CLI / Grok Build Agents Window",
+    "manual": false,
+    "fmt": "json",
+    "paths": {
+      "all": [
+        "~/.cursor/mcp.json"
+      ]
+    },
+    "containers": [
+      [
+        "mcpServers"
+      ]
+    ]
+  },
+  {
+    "id": "grok",
+    "name": "Grok Build Terminal UI",
+    "manual": false,
+    "fmt": "toml",
+    "paths": {
+      "all": [
+        "~/.grok/config.toml"
+      ]
+    },
+    "containers": [
+      [
+        "mcp_servers"
+      ]
+    ]
+  },
+  {
+    "id": "windsurf",
+    "name": "Windsurf Cascade (legacy)",
+    "manual": false,
+    "fmt": "json",
+    "paths": {
+      "all": [
+        "~/.codeium/windsurf/mcp_config.json"
+      ]
+    },
+    "containers": [
+      [
+        "mcpServers"
+      ]
+    ]
+  },
+  {
+    "id": "vscode",
+    "name": "VS Code / GitHub Copilot, editor-managed",
+    "manual": false,
+    "fmt": "jsonc",
+    "paths": {
+      "all": [
+        "{appcfg}/Code/User/mcp.json"
+      ]
+    },
+    "containers": [
+      [
+        "servers"
+      ]
+    ]
+  },
+  {
+    "id": "vscode-insiders",
+    "name": "VS Code Insiders, editor-managed",
+    "manual": false,
+    "fmt": "jsonc",
+    "paths": {
+      "all": [
+        "{appcfg}/Code - Insiders/User/mcp.json"
+      ]
+    },
+    "containers": [
+      [
+        "servers"
+      ]
+    ]
+  },
+  {
+    "id": "vscode-copilot",
+    "name": "VS Code, native Copilot harness",
+    "manual": true,
+    "fmt": "json",
+    "paths": {
+      "all": [
+        "~/.copilot/mcp-config.json"
+      ]
+    },
+    "containers": [
+      [
+        "mcpServers"
+      ]
+    ]
+  },
+  {
+    "id": "copilot-cli",
+    "name": "GitHub Copilot CLI",
+    "manual": false,
+    "fmt": "json",
+    "paths": {
+      "all": [
+        "~/.copilot/mcp-config.json"
+      ]
+    },
+    "containers": [
+      [
+        "mcpServers"
+      ]
+    ]
+  },
+  {
+    "id": "gemini-cli",
+    "name": "Gemini CLI",
+    "manual": false,
+    "fmt": "json",
+    "paths": {
+      "all": [
+        "~/.gemini/settings.json"
+      ]
+    },
+    "containers": [
+      [
+        "mcpServers"
+      ]
+    ]
+  },
+  {
+    "id": "antigravity",
+    "name": "Google Antigravity app, IDE and CLI",
+    "manual": false,
+    "fmt": "json",
+    "paths": {
+      "all": [
+        "~/.gemini/config/mcp_config.json"
+      ]
+    },
+    "containers": [
+      [
+        "mcpServers"
+      ]
+    ]
+  },
+  {
+    "id": "qwen-code",
+    "name": "Qwen Code",
+    "manual": false,
+    "fmt": "json",
+    "paths": {
+      "all": [
+        "~/.qwen/settings.json"
+      ]
+    },
+    "containers": [
+      [
+        "mcpServers"
+      ]
+    ]
+  },
+  {
+    "id": "kiro",
+    "name": "Kiro IDE and CLI",
+    "manual": false,
+    "fmt": "json",
+    "paths": {
+      "all": [
+        "~/.kiro/settings/mcp.json"
+      ]
+    },
+    "containers": [
+      [
+        "mcpServers"
+      ]
+    ]
+  },
+  {
+    "id": "lm-studio",
+    "name": "LM Studio",
+    "manual": false,
+    "fmt": "json",
+    "paths": {
+      "all": [
+        "~/.lmstudio/mcp.json"
+      ]
+    },
+    "containers": [
+      [
+        "mcpServers"
+      ]
+    ]
+  },
+  {
+    "id": "jetbrains",
+    "name": "JetBrains AI Assistant",
+    "manual": true,
+    "fmt": "json",
+    "paths": {
+      "all": []
+    },
+    "containers": [
+      [
+        "mcpServers"
+      ]
+    ]
+  },
+  {
+    "id": "junie",
+    "name": "JetBrains Junie CLI / ACP",
+    "manual": false,
+    "fmt": "json",
+    "paths": {
+      "all": [
+        "~/.junie/mcp/mcp.json"
+      ]
+    },
+    "containers": [
+      [
+        "mcpServers"
+      ]
+    ]
+  },
+  {
+    "id": "warp",
+    "name": "Warp",
+    "manual": false,
+    "fmt": "json",
+    "paths": {
+      "all": [
+        "~/.warp/.mcp.json"
+      ]
+    },
+    "containers": [
+      [
+        "mcpServers"
+      ]
+    ]
+  },
+  {
+    "id": "auggie",
+    "name": "Augment / Auggie CLI",
+    "manual": false,
+    "fmt": "json",
+    "paths": {
+      "all": [
+        "~/.augment/settings.json"
+      ]
+    },
+    "containers": [
+      [
+        "mcpServers"
+      ]
+    ]
+  },
+  {
+    "id": "cline",
+    "name": "Cline for VS Code",
+    "manual": false,
+    "fmt": "json",
+    "paths": {
+      "all": [
+        "{appcfg}/Code/User/globalStorage/saoudrizwan.claude-dev/settings/cline_mcp_settings.json"
+      ]
+    },
+    "containers": [
+      [
+        "mcpServers"
+      ]
+    ]
+  },
+  {
+    "id": "cline-cli",
+    "name": "Cline CLI",
+    "manual": false,
+    "fmt": "json",
+    "paths": {
+      "all": [
+        "~/.cline/data/settings/cline_mcp_settings.json"
+      ]
+    },
+    "containers": [
+      [
+        "mcpServers"
+      ]
+    ]
+  },
+  {
+    "id": "roo-code",
+    "name": "Roo Code for VS Code",
+    "manual": false,
+    "fmt": "json",
+    "paths": {
+      "all": [
+        "{appcfg}/Code/User/globalStorage/rooveterinaryinc.roo-cline/settings/mcp_settings.json"
+      ]
+    },
+    "containers": [
+      [
+        "mcpServers"
+      ]
+    ]
+  },
+  {
+    "id": "continue",
+    "name": "Continue",
+    "manual": false,
+    "fmt": "yaml",
+    "paths": {
+      "all": [
+        "~/.continue/config.yaml"
+      ]
+    },
+    "containers": [
+      [
+        "mcpServers"
+      ]
+    ]
+  },
+  {
+    "id": "zed",
+    "name": "Zed",
+    "manual": false,
+    "fmt": "jsonc",
+    "paths": {
+      "win": [
+        "{appdata}/Zed/settings.json"
+      ],
+      "mac": [
+        "~/.config/zed/settings.json"
+      ],
+      "linux": [
+        "{xdg}/zed/settings.json"
+      ]
+    },
+    "containers": [
+      [
+        "context_servers"
+      ]
+    ]
+  },
+  {
+    "id": "goose",
+    "name": "Goose",
+    "manual": false,
+    "fmt": "yaml",
+    "paths": {
+      "win": [
+        "{appdata}/Block/goose/config/config.yaml"
+      ],
+      "mac": [
+        "~/.config/goose/config.yaml"
+      ],
+      "linux": [
+        "{xdg}/goose/config.yaml"
+      ]
+    },
+    "containers": [
+      [
+        "extensions"
+      ]
+    ]
+  },
+  {
+    "id": "opencode",
+    "name": "OpenCode",
+    "manual": false,
+    "fmt": "jsonc",
+    "paths": {
+      "all": [
+        "{xdg}/opencode/opencode.json",
+        "{xdg}/opencode/opencode.jsonc"
+      ]
+    },
+    "containers": [
+      [
+        "mcp"
+      ]
+    ]
+  },
+  {
+    "id": "amazon-q",
+    "name": "Amazon Q Developer IDE and legacy CLI",
+    "manual": false,
+    "fmt": "json",
+    "paths": {
+      "all": [
+        "~/.aws/amazonq/mcp.json"
+      ]
+    },
+    "containers": [
+      [
+        "mcpServers"
+      ]
+    ]
+  },
+  {
+    "id": "crush",
+    "name": "Crush, legacy JSON",
+    "manual": false,
+    "fmt": "json",
+    "paths": {
+      "all": [
+        "{xdg}/crush/crush.json",
+        "{xdg}/crush/.crush.json"
+      ]
+    },
+    "containers": [
+      [
+        "mcp"
+      ]
+    ]
+  },
+  {
+    "id": "visual-studio",
+    "name": "Visual Studio with GitHub Copilot",
+    "manual": false,
+    "fmt": "json",
+    "paths": {
+      "win": [
+        "~/.mcp.json"
+      ],
+      "mac": [],
+      "linux": []
+    },
+    "containers": [
+      [
+        "servers"
+      ]
+    ]
+  },
+  {
+    "id": "vibe",
+    "name": "Mistral Vibe Code CLI",
+    "manual": true,
+    "fmt": "toml",
+    "paths": {
+      "all": [
+        "~/.vibe/config.toml"
+      ]
+    },
+    "containers": [
+      [
+        "mcp_servers"
+      ]
+    ]
+  },
+  {
+    "id": "devin",
+    "name": "Devin Local and CLI",
+    "manual": false,
+    "fmt": "json",
+    "paths": {
+      "win": [
+        "{appdata}/devin/mcp_config.json"
+      ],
+      "mac": [
+        "~/.config/devin/mcp_config.json"
+      ],
+      "linux": [
+        "~/.config/devin/mcp_config.json"
+      ]
+    },
+    "containers": [
+      [
+        "mcpServers"
+      ]
+    ]
+  }
+]

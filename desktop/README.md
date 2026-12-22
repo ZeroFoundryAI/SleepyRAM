@@ -1,0 +1,80 @@
+# SleepyRAM for Windows x64
+
+Download **SleepyRAM.exe** from a trusted release and open it. That single file contains the Rust gateway, setup, local controller, job queue, dashboard and widget. The native Rust interface uses egui and a software renderer with Windows GDI, with embedded artwork, fonts and numeric evidence. SleepyRAM does not need Python, Git, Node or Rust on the user's PC. Keep the runtimes required by your own tools.
+
+## First connection
+
+1. Set up a local MCP server in your agent. Choose a stateless tool you trust to restart. Keep browser sessions, remote endpoints, untrusted projects and persistent jobs direct.
+2. Close your agent. Choose **Connect tools and then Scan this PC**. Scanning reads supported configuration files and launches nothing.
+3. Review one entry. Select an idle timeout and choose **Connect** or **Upgrade** for an older launcher. Confirm the change. SleepyRAM backs up the file and uses a stable copy of this EXE under local app data.
+4. Restart the agent and try one harmless request. The first compatible session learns the catalog. Later sessions can answer from the cache until a tool needs the server. Unsupported handshakes and subscriptions stay connected. A sleeping server wakes on demand.
+5. To undo, close the agent, scan again, choose **Restore** for that server, and reopen the agent. This restores its direct command and arguments. Formatting and comments can change. The backup retains the original file.
+
+## Views and controls
+
+- **Server activity** shows working, idle, connected and sleeping tools. Memory here is the resident working set of managed child processes. A 15-minute hold only appears as held after the gateway acknowledges it. Nap requests skip busy, held, connected and recently used servers.
+- **2 × 2 view** shows sleeping and awake tools, system resources and Auto. Select a count to inspect its servers. **Widget** opens a separate pinnable monitor. **Controls** saves which view opens on double-click.
+- **Local Auto** runs independently until stopped or signed out. Its saved setting and current heartbeat appear separately. Start it again if the heartbeat is missing. A fresh install defaults to off. Manual focus lowers managed server priority. Window and Game give you five seconds to switch to the target and apply while that process owns the foreground. Windows may deny a change. The controller asks eligible servers to nap after three low-memory samples below 2 GiB, or 4 GiB in game focus.
+- **Run a job queue** accepts a trusted local JSON array of up to 128 jobs. Review all commands. Each item requires argv starting with an absolute path to an existing Windows executable. Optional fields are threads, ram and vram in MiB, foreground, exclusive_gpu and category. The scheduler reserves 2 GiB, checks CPU demand and prefers foreground jobs. GPU requests require readings from the system NVIDIA utility. Missing readings hold GPU work. Stop prevents additional launches. Already launched programs retain your permissions and may change files or contact services. Keep the window open through completion.
+- **Test results** replays earlier Windows measurements using three synthetic tools and the original and updated Python gateways. Those values do not measure this Rust build, your applications or your whole PC.
+
+## Tools and interoperability
+
+- **This PC** shows a locally requested process list, disk and network rates, CPU, memory and available NVIDIA readings. Pin a trusted process, count folder entries or compare six deterministic vector jobs. The bounded comparison uses Rust threads and checks the outputs of every job.
+- **Auto** can recognize common games, creative apps and meetings. It checks the foreground identity every 40 ms and memory once per second. The optional Intel PresentMon 3.3 API exposes frame statistics in game focus. Local GPU data needs a supported driver. Choose **Auto + Codex** only if you want external advice during pressure.
+- **mcp** starts an eight-tool stdio resource server with a 200 ms CPU sample. It supports capacity_snapshot, request_resources, renew_resources, release_resources, my_tool_servers, sleep_tool_servers, keep_tool_server_awake and free_vram. Resource claims expire after at most five minutes. Boost requests are limited to the launching agent family. Model unload requires the explicit --allow-unload server flag or a confirmation in the app. It contacts Ollama and ComfyUI over loopback only.
+- Use **refresh --agent ID --server NAME --yes** to launch a managed tool to refresh its catalog. **audit DIR**, **capacity**, **measure**, **focus PID**, **focus follow**, **game PID**, **game auto** and **compare --pairs 5** are local commands. **advise** calls Codex. For a trusted plan use **plan FILE --apply** with optional **--mode batch** and **--learn** to remember local category peaks. The batch reserve is 1 GiB. Interactive mode reserves 2 GiB.
+
+## Opt-in pool for interchangeable workers
+
+Use `worker-pool` only with a trusted, local, stateless MCP program that explicitly supports this contract. A pool is one client connection with one approved launch command. It never borrows an existing client or joins other configured servers. Ordinary Connect, gateway and stateful sessions keep their original behavior. The pool is an advanced command-line option. Nothing enables it automatically.
+
+For a compatible offline program, choose the worker program by its absolute EXE path and give the client this argument pattern. Replace the uppercase placeholders with your own paths and reviewed tool names. Do not use a shell, launcher, credentials, session files or a privileged command.
+
+```text
+SleepyRAM.exe worker-pool --name offline --workers 3 --tools count_words,measure_text --idle 60 --timeout 30 -- WORKER_EXE
+```
+
+Keep the program, scripts, dependencies and permissions fixed for the life of the pool. Restart the pool after changes. Give each client its own process. The executable and explicitly passed absolute file arguments stay open for reading without write or delete sharing. Workers get an empty starting directory and temporary profile variables, a minimal Windows environment and no client authentication metadata. Empty directories are removed on exit. Worker-created persistent files are never recursively deleted.
+
+To try the optional Rust example, run `cargo build --locked --release --example text_worker` in the desktop source directory. Use the absolute path to the resulting `text_worker.exe` as WORKER_EXE. The example counts whitespace-separated words and measures UTF-8 bytes and Unicode scalar values in supplied text. It reads no user files. In the MCP client, set the command to the new SleepyRAM executable and supply each argument separately, starting with `worker-pool`. Leave the existing SleepyRAM connection and other providers as they are.
+
+**Trust boundary.** Workers keep the launching Windows account's access. A private working directory does not limit access to the filesystem, network or OS credentials. An incorrect or dishonest server can claim to be stateless. Only approve tools whose arguments, outputs and effects are safe on any identical replica. Exclude account-specific tools, external writes, browsers, subscriptions, resource leases, transactions and anything with history or per-session secrets. Use the ordinary dedicated connection for those tools. Never add the declaration to an existing server without auditing its behavior.
+
+### Worker contract
+
+The client must initialize with empty capabilities and use plain JSON-RPC messages over stdio. A worker declares these server capabilities in its initialize result.
+
+```json
+{"tools": {}, "experimental": {"ai.zerofoundry.sleepyram/stateless": true}}
+```
+
+The single-page tool list must include every exact name in `--tools`. Each selected tool must use an object input schema and explicitly declare all four annotations below. The example names describe the format and do not ship as tools.
+
+```json
+{"name":"count_words","inputSchema":{"type":"object","properties":{"text":{"type":"string"}},"required":["text"]},"annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}}
+```
+
+Each new or reawakened replica must match the first live handshake and entire catalog before receiving a call. A mismatch closes the pool to further work. The client sees only approved names. Requests with extra metadata, tasks, callbacks, dynamic catalogs and non-text content blocks are unsupported. Results may also carry structured JSON objects. The gateway never retries a dispatched call. A cancellation or timeout retires only the affected worker. Explicit cancellation removes queued calls. A connection failure can still leave uncertainty about the outcome of a running operation.
+
+One worker starts for live verification. Additional workers start as concurrent calls arrive, up to the selected 1–8 limit. Each runs one call at a time. Idle workers stop individually. The queue admits at most 128 outstanding calls and 16 MiB of request bytes. Frames are limited to 4 MiB. The timeout includes queue time and defaults to 120 seconds. Idle defaults to 600 seconds. More processes can increase memory and cold-start time. Use the smallest pool that improves repeated concurrent work.
+
+## Local data
+
+The app reads known agent configuration paths only on a requested scan or confirmed change. The gateway stores tool descriptions, handshakes and heartbeats locally. SleepyRAM stores settings, backups, catalogs, requests and versioned copies under %LOCALAPPDATA%\\SleepyRAM or an existing legacy PCGuvnah\\sleepy folder. Backups can contain credentials. Keep those files private. Restore tools before removing installed copies. The optional advisor uses the separately installed Codex CLI only after explicit selection. It sends aggregate resource measurements and estimates. Automatic advice is limited to six attempts per day with at least 15 minutes between attempts. SleepyRAM creates no startup task or service. Agents, servers and jobs retain their own behavior.
+
+## Build from source
+
+On Windows x64 install stable Rust for x86_64-pc-windows-msvc, Visual Studio C++ build tools and the Windows SDK. From the top-level source folder run **Build Desktop.cmd**. The locked build writes SleepyRAM.exe beside **Launch.cmd**. Cargo needs the locked dependencies on first build.
+
+    cargo test --release --locked --manifest-path desktop/Cargo.toml --target x86_64-pc-windows-msvc
+    SleepyRAM.exe --demo
+    SleepyRAM.exe --demo --grid
+    SleepyRAM.exe --demo --widget
+    SleepyRAM.exe --self-test
+
+Demo mode uses synthetic rows and blocks system actions. The hidden self-test exits with zero on success. Capture stdout through a pipe for CLI commands on this Windows GUI binary. Use scan and status for inspection. Changes require apply, restore or migrate with --agent ID --server NAME --yes. The plan FILE command previews jobs. Adding --apply runs them.
+
+A manual Windows workflow builds artifacts. A desktop-v tag prepares a draft release with the executable, source ZIP and SHA-256 checksum. Publication is separate.
+
+GPL-3.0-only. See LICENSE and the bundled font license in desktop/ui/assets/OFL.txt.

@@ -1,0 +1,90 @@
+#![windows_subsystem = "windows"]
+mod advisor;
+mod agent;
+mod compare;
+mod controls;
+mod desktop;
+mod gateway;
+mod host;
+mod priority;
+mod queue;
+mod runtime;
+mod sensors;
+mod setup;
+mod state;
+use std::env;
+fn command(args: &[String]) -> runtime::Result<serde_json::Value> {
+    use serde_json::json;
+    let flag = |f: &str| args.windows(2).find(|a| a[0] == f).map(|a| a[1].as_str());
+    let cmd = args[0].as_str();
+    match cmd{
+      "--regulator"=>controls::monitor().map(|_|json!(null)),
+      "plan" if args.get(1).is_some_and(|s|!s.starts_with('-'))=>queue::plan(&args[1],args.iter().any(|a|a=="--apply")),
+      "scan"|"plan"|"show"=>Ok(serde_json::Value::Array(setup::list().as_array().unwrap().iter().filter(|v|flag("--agent").is_none_or(|x|v["agent"]==x)&&flag("--server").is_none_or(|x|v["server"]==x)).cloned().collect())),
+      "agents"=>Ok(serde_json::from_str(include_str!("agents.json")).unwrap()),
+      "mcp"|"--mcp"=>agent::serve(),
+      "capacity"=>Ok(agent::capacity()),
+      "measure"=>Ok(json!({"gateways":state::snapshot()["rows"],"processes_mib_pid_name":host::inspect()})),
+      "audit"=>Ok(host::audit(std::path::Path::new(args.get(1).ok_or("Supply a directory")?))),
+      "compare"=>compare::pairs(flag("--pairs").unwrap_or("8").parse().map_err(|_|"Invalid pairs")?),
+      "advise"=>{let v=agent::capacity();advisor::ask(v["cpu"].as_u64().unwrap_or(0),v["free"].as_u64().unwrap_or(0),flag("--threads").unwrap_or("2").parse().map_err(|_|"Invalid threads")?,flag("--ram").unwrap_or("1024").parse().map_err(|_|"Invalid RAM")?,flag("--vram").unwrap_or("0").parse().map_err(|_|"Invalid VRAM")?)},
+      "game"=>controls::focus(&match args.get(1).map(String::as_str){Some("auto")|None=>"auto".into(),Some(id)=>format!("game-{id}")}),
+      "auto" if args.len()==1||args[1]=="status"=>Ok(state::snapshot()),
+      "refresh"=>setup::refresh(flag("--agent").ok_or("Specify --agent")?,flag("--server").ok_or("Specify --server")?,args.iter().any(|a|a=="--yes")),
+      "nap" if flag("--min-idle").is_some()=>runtime::nap(flag("--min-idle").unwrap().parse().map_err(|_|"Invalid time")?),
+      "status"=>Ok(state::snapshot()),
+      "apply"|"restore"|"migrate"=>{
+        let agent=flag("--agent").ok_or("Specify --agent")?;
+        let server=flag("--server").ok_or("Specify --server")?;
+        let mode=match cmd{"restore"=>"managed","migrate"=>"migrate",_=>"direct"};
+        let all=setup::list();
+        let rows:Vec<_>=all.as_array().unwrap().iter().filter(|v|v["agent"]==agent && v["server"]==server && v["mode"]==mode).collect();
+        if rows.len()!=1{return Err("Expected one matching server. Scan again.".into())}
+        if !args.iter().any(|s|s=="--yes"){return Err("Review scan first and add --yes to confirm.".into())}
+        setup::apply(rows[0]["token"].as_str().unwrap(),flag("--idle").unwrap_or("600").parse().map_err(|_|"Invalid idle time")?)
+      }
+      "policy"=>runtime::set_priority(args.get(1).ok_or("Missing priority")?,false).map(|_|json!("Saved")),
+      "auto"|"focus"|"hold"|"release"|"nap"=>controls::execute(&args.join(":")),
+      "--help"|"-h"=>Ok(json!("SleepyRAM [--grid | --widget] [--demo] | worker-pool --workers N --tools NAME[,NAME] -- EXE [ARGS] | agents | scan | status | mcp | capacity | measure | audit DIR | compare | advise | refresh --agent ID --server NAME --yes |  plan FILE [--apply] | apply/restore/migrate --agent ID --server NAME [--idle 600] --yes | auto local/codex/off | focus manual/window/game/off | policy normal/below_normal/idle | nap | hold/release PID")),
+      _=>Err("Unknown option. Use --help.".into())
+    }
+}
+fn launch() -> runtime::Result<()> {
+    let mut args: Vec<String> = env::args().skip(1).collect();
+    if args.first().is_some_and(|x| x == "sleepy") {
+        args.remove(0);
+    }
+    if matches!(
+        args.first().map(String::as_str),
+        Some("--sleepy-ram" | "gateway" | "worker-pool")
+    ) {
+        return gateway::run(&args);
+    }
+    if args.is_empty()
+        || matches!(
+            args[0].as_str(),
+            "--grid" | "--dashboard" | "--widget" | "--demo" | "--self-test" | "widget"
+        )
+    {
+        return desktop::launch(&args);
+    }
+    let value = command(&args)?;
+    if !value.is_null() {
+        println!("{value}")
+    }
+    Ok(())
+}
+fn main() {
+    if let Err(e) = launch() {
+        eprintln!("{e}");
+        std::process::exit(1)
+    }
+}
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn bundled() {
+        println!("FIXTURE={}", crate::state::fixture());
+        assert_eq!(crate::state::fixture()["demo"], true);
+    }
+}

@@ -1,213 +1,42 @@
+<img align="right" width="155" src="desktop/ui/assets/idle.webp" alt="Sleeping SleepyRAM chip in a red nightcap">
+
 # SleepyRAM
 
-**Your AI tools nap until you need them. The app you're using stays fast.**
+Your coding agent can keep a file server running long after you finish reading a file. SleepyRAM lets that server sleep. When your agent asks for another file, SleepyRAM starts it again.
 
-Every AI coding agent starts its own copy of each MCP tool server: browsers, file tools, search, design apps. Most of them sit idle, holding RAM, while you work, game or render. SleepyRAM puts each local tool server behind a tiny gateway. Your agent still sees every tool straight away. The real server wakes on the first call and goes back to sleep when it's idle.
+[**Download SleepyRAM.exe for Windows x64**](https://github.com/ZeroFoundryAI/SleepyRAM/releases/latest/download/SleepyRAM.exe) · [Release notes and checksums](https://github.com/ZeroFoundryAI/SleepyRAM/releases/latest) · [Build from source](desktop/README.md#build-from-source)
 
-The **Guvnah** engine is built in. It follows the window you're using, lowers the priority of background work, and naps idle tool servers when RAM runs low. During a game, render or pinned job, any tool server that wakes up starts at low priority.
+One unsigned Windows executable runs the dashboard, widget, gateway and local controls. You don’t need Python or Rust to run SleepyRAM. Your own tools still need whatever normally runs them.
 
-| You | SleepyRAM |
-|---|---|
-| Open an AI agent | It sees the full tool list instantly, from a saved catalog. No servers start yet. |
-| Use a tool | That one server wakes (a few seconds the first time), answers, and stays warm while you use it. |
-| Stop using it | It sleeps after the idle time you set. Browser sessions are never napped early. |
-| Run low on RAM | Guvnah asks idle servers to nap now, never anything used in the last minute. |
-| Switch to a game or render | Waking tool servers start at low priority and return to normal afterwards. |
+## Try it with one tool
 
-**Bring your own servers.** SleepyRAM ships with no tool servers of its own. It reads the MCP servers you've already set up in your agents and wraps the local ones. Remote servers, disabled entries and projects you haven't trusted are left alone.
+1. Open SleepyRAM. Close the agent whose settings you want to change.
+2. Choose **Connect tools**, then **Scan this PC**. Pick a local MCP server you trust to restart, such as a read-only file tool. Leave browser sessions, ongoing jobs and servers that hold state connected directly.
+3. Review the command and idle time. Choose **Connect** or **Upgrade**, then confirm. SleepyRAM backs up the settings and keeps a copy of itself in local app data.
+4. Reopen your agent and ask it to read a file. Watch the server in **Activity**. Once it goes idle, ask for another file.
 
-**Works with 30 AI agents**, including Claude Code, Claude Desktop, Codex, Cursor, Windsurf, VS Code, GitHub Copilot CLI, Gemini CLI, Google Antigravity, Cline, Roo Code, Kiro, Zed, Continue, Goose and OpenCode. See [docs/agents.md](docs/agents.md).
+The default idle time is ten minutes. You can hold a server awake for 15 minutes. To undo a connection, close the agent, scan again and choose **Restore** for that server.
 
-**One command undoes it.** `sleepyram restore --yes` puts every config back exactly as it was. Nothing is sent anywhere.
+## How much memory does it save?
 
-```powershell
-python -m sleepyram scan            # what it finds in your agents
-python -m sleepyram refresh         # start each server once and save its tool list
-python -m sleepyram apply --yes     # put them to sleep until needed
-python -m sleepyram status          # who's awake, who's asleep, how much RAM
-python -m sleepyram restore --yes   # undo everything
-```
+We ran eight real MCP filesystem servers on Windows. All eight read source code, then one handled 1,000 more reads while the other seven had no work.
 
-[See the benchmark results and tradeoffs](BENCHMARK.md) · [Read what stays local](PRIVACY.md)
+| Median private memory | Direct | With SleepyRAM |
+|---|---:|---:|
+| All eight working, sampled after a burst | 874.27 MiB | 888.22 MiB |
+| One reading, seven idle | 674.78 MiB | 171.24 MiB |
 
-## The Guvnah engine
+That’s **74.6% less memory during the one-server workload**. Keeping all eight busy cost about 14 MiB extra. When we called the other seven together again, their replies took 1.09 seconds with SleepyRAM and about 6 ms when already running.
 
-Turn on **Auto** and switch from a video editor to a game, then back to the editor. Guvnah follows the active window, temporarily lowers the CPU priority of eligible background work and releases game-specific changes when you switch away. To keep a render, build or agent job in focus while you work elsewhere, use **Choose task** in the desktop app.
+These are the server process trees, including gateways. We shortened the idle timer to five seconds. [Read the five paired trials and the tradeoffs](BENCHMARK.md).
 
-| What happens | How Guvnah responds |
-|---|---|
-| You change windows | The local controller reassesses priorities. It can ask Windows to favor a supported app and checks whether the change succeeded. |
-| CPU, RAM or GPU capacity runs low | It can delay new jobs in its managed queue. During a game, it can also lower memory priority and request efficiency mode for eligible background apps, and nap idle tool servers. |
-| Resource pressure persists | With **Auto + Codex**, the controller can ask Codex to choose a balanced or focus profile. Local scheduling continues while it waits. |
+## What you can do
 
-**Local only** works without a cloud account or AI model. Everything runs under your Windows account without an administrator prompt or a background service. Results depend on the workload and which changes Windows permits. The engine's Python package is `pcguvnah`, so `python -m pcguvnah` still works.
+- Check what’s working, idle or asleep in the full dashboard. Switch to the compact 2 × 2 view or pin a separate 2 × 2 widget.
+- Choose **Local Auto** to respond to memory pressure. The app shows the saved setting and the live controller heartbeat separately. Auto starts off.
+- Run a reviewed local job queue or use the built-in MCP server for capacity checks and short resource reservations.
+- For a custom server with independent, interchangeable workers, try the [optional worker pool](desktop/README.md#opt-in-pool-for-interchangeable-workers). It requires explicit setup. Ordinary connections use the standard gateway.
 
-## Start on Windows
+See [controls and setup](desktop/README.md), [local data and privacy](PRIVACY.md) or the [earlier Python edition](PYTHON.md). The Windows app’s built-in test replay is labeled with the older Python measurements. The figures above come from this Windows release.
 
-Use Python 3.12–3.14 with Tk. In PowerShell run
-
-```powershell
-git clone https://github.com/ZeroFoundryAI/SleepyRAM.git
-cd SleepyRAM
-python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-.\Launch.cmd
-```
-
-Launch.cmd prefers the project environment and falls back to Python on PATH. For the CLI examples below, activate that environment or substitute its interpreter for `python`.
-
-| Dashboard | What you can do |
-|---|---|
-| Auto | Start automatic regulation with Codex or in local-only mode. Check live reservations and the number of workers at reduced priority. Stop and restore at any time. |
-| Workstation | Inspect CPU, RAM, GPU, VRAM, GPU temperature, disk activity, volume space and top processes. Sort by CPU or RAM. Count single-JSON folders without opening file contents. |
-| Job planner | Estimate whether one job fits right now. Ask Codex to explain a single snapshot and suggest a measurable next step. |
-| Run queue | Open a trusted plan, review every command, then run or stop the queue. |
-| Compare runs | Compare the same six searches under both policies. Expect high CPU use for four pairs plus warm-up. |
-
-## How the sleeping works
-
-An AI agent can start several local tool servers just to ask what they can do. SleepyRAM keeps a small gateway for each wrapped server. It can answer from a saved tool list, start the server for a call, and stop it after an idle period. The first call after a nap can take longer. The gateway itself uses memory.
-
-Start with a read-only check. See the [client reference](docs/agents.md) for scopes and settings. A detected file tells you where to look. Check what the agent actually loads.
-
-```powershell
-python -m sleepyram agents
-python -m sleepyram scan
-python -m sleepyram plan
-python -m sleepyram measure
-```
-
-**Try one trusted, stateless stdio server on a test profile first.** Leave remote servers, browsers, desktop control, subscriptions, background jobs and servers that need a live handshake connected directly. Check the command, working directory, variable references and permissions. A refresh **executes the command** and may download packages or contact a service. Keep secrets out of arguments. See [local files and backups](PRIVACY.md#sleepy-ram) before continuing.
-
-Replace the two example values with IDs from the scan. Close the agent before writing its config. Keep your own private copy. Review the plan and run the write command separately.
-
-```powershell
-python -m sleepyram refresh --agent codex --server example
-python -m sleepyram plan --agent codex --server example
-python -m sleepyram apply --agent codex --server example --yes
-```
-
-Reopen the agent, compare the tool names, make a harmless call and check `python -m sleepyram status --json`. In the widget, **SleepyRAM** counts connected servers, including busy ones in the awake count. MiB is their combined resident memory. **Nap now** asks gateways to stop children idle for at least one minute. “Requested” confirms the request was written. Check the next status update for the result.
-
-With Auto running, three consecutive low-memory readings trigger one request per pressure episode, at least five minutes apart. The hold starts below 2 GiB available and clears at 2.5 GiB. During game focus the thresholds are 4 and 4.5 GiB. Focus, creative work, meetings, graphics, games and pinned tasks request Below Normal priority for managed children. Leaving focus or choosing **Stop and restore** requests Normal. Windows can deny a priority change.
-
-Stopping Auto leaves the gateways installed. To undo the wrapper, close the agent, preview the restore, then run the second command and reopen the agent. Compare with your backup, particularly if you edited the file in between.
-
-```powershell
-python -m sleepyram restore --agent codex --server example
-python -m sleepyram restore --agent codex --server example --yes
-```
-
-## Automatic regulation
-
-Choose **Auto → Auto + Codex** once, or **Local only** to run the controller offline. A new installation defaults to off. The controller runs in the current Windows user session after the dashboard closes. Reopening the dashboard resumes the last enabled mode if needed. There is no startup shortcut or Windows service. **Stop and restore** disables monitoring and returns changed priorities to normal. An in-flight Codex request may finish.
-
-The same controls are available in PowerShell. Run one command at a time.
-
-```powershell
-python -m pcguvnah auto status
-python -m pcguvnah auto codex
-python -m pcguvnah auto local
-python -m pcguvnah auto off
-```
-
-### Desktop widget
-
-Choose **Widget** in the dashboard or run **python -m pcguvnah widget**. Drag the panel, toggle **On top**, or expand **Details** for recent actions, disk and network throughput and the advisor state. Closing the widget leaves the controller running and saves the choice. Reopening the dashboard resumes the saved widget when Auto is enabled. A missing heartbeat shows as offline. The widget retries the saved controller mode while enabled.
-
-**Choose task** selects a window owner or supported worker for the current session. The selector shows local executable names and process IDs so you can distinguish multiple workers. The choice follows one process until it exits, Auto stops or you click **Follow active**. A reused process ID does not inherit the choice. The panel distinguishes a selection from an actual CPU priority increase. **On top** only changes the panel’s position relative to other windows.
-
-From the terminal use `python -m pcguvnah focus 1234` with the running task's numeric process ID, or `python -m pcguvnah focus follow` to return to the active window.
-
-A queue reserve applies to new managed tasks. It does not assign exclusive cores to an application. The worker count shows acknowledged Windows priority changes. A worker can enter and leave the count repeatedly. Zero means no worker is currently reduced.
-
-### Game
-
-**GAME** follows the foreground game, regardless of title. The controller checks local Windows game records, common game installation folders and packaged engine layouts. Launchers, chat, recording and desktop apps are excluded. Detection is best effort. If Windows misses a game, open **Choose task**, select its window, then choose **Use as game**. This clears an explicit task pin and marks that running process until it exits, Auto stops or you select **Auto games**. In the terminal use `python -m pcguvnah game 1234` with the window owner's process ID or `python -m pcguvnah game auto` to clear that designation.
-
-Switching away restores the foreground-only changes. Returning to the game reactivates them. Switching directly to another game starts a fresh frame summary. **Use task** remains available for editors, renderers, agents and other priority work that needs to stay selected across window changes.
-
-- The managed queue leaves about one third of CPU slots available for background jobs, at least one. New managed background GPU jobs wait. Other managed background launches wait below 4 GiB available memory and resume at 4.5 GiB subject to the base policy. A live game hold suspends the admission timeout. Stop still works.
-- While the game window is in front, the helper asks Windows to move the client from Normal to Above Normal CPU priority. It checks the actual priority before reporting success. If Windows denies the request, the background controls continue independently. There is no elevation, injection or change to game files, anti-cheat, driver settings, FPS limits or network configuration.
-- During foreground gameplay, busy Chrome, Edge, Firefox, Brave, ChatGPT, Claude, Codex, VS Code and Cursor processes can move from Normal to Below Normal at 0.5% of total CPU per process. Each qualifying burst refreshes a six-second hold. The eight-process limit includes the usual workers. Browser audio and calls in those applications may also be affected. Discord, Teams, Zoom, OBS, game launchers and Windows services are outside this additional list.
-- Below 2 GiB available RAM in foreground gameplay, the helper can also lower the Windows memory priority of workers it has already reduced. It changes only Normal to Below Normal. This is a hint for newly added memory pages. It never empties a working set or pages out an entire app. It tries to restore the hint when available RAM reaches 2.5 GiB, the CPU lease ends, the window changes or Auto stops. It leaves a priority the user changed alone.
-- Under the same memory pressure, Windows [EcoQoS](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-setprocessinformation) can also reduce the energy use of eligible background desktop processes. This applies only after Guvnah has lowered CPU and memory priority and verified the memory setting. It skips explicit power policies. Background work may run more slowly. The helper restores automatic power management on release if its setting remains in effect.
-- After switching away, expand **Details** to see the last game priority result and peak CPU, RAM and Eco process counts. **Access denied** means Windows refused the priority request. Reading an application's priority does not imply permission to change it. There is no attempt to force the change. The RAM count measures processes rather than memory reclaimed.
-- The helper checks for a switch away from the game about every 25 ms between commands. On a switch it attempts to restore both sides immediately, without waiting for the six-second hold. Even if a game is explicitly pinned, these additional changes only apply when its window is in front. The normal policy for the new foreground task can then take effect.
-- Two readings at 40% total CPU enable protection against other eligible workers. In addition to workers at 3% CPU, an eligible worker can qualify after two samples at 1.5% or more and stay selected down to 0.75%. Priority changes affect scheduling under competition. They do not assign exclusive cores or recover memory from open applications.
-- The widget hides while a game has focus. Switch away to see average displayed FPS, recent frame times, and current resource usage. **Recent spikes** counts frames taking more than twice their own batch's median display time across the last 30 valid batches. This highlights uneven pacing even at high frame rates. A steady 30 FPS menu can produce many frames over 33.3 ms without any such spikes. **Details** keeps that fixed threshold count for the whole session. The dashboard skips its own process and drive scans while the game is in front. **Heat limit** requires a thermal slowdown flag from the NVIDIA driver.
-- For FPS the optional [Intel PresentMon service](https://github.com/GameTechDev/PresentMon/blob/v2.5.1/README-Service.md) must already be installed in its standard location with API 3.3. A separate low-priority reader collects displayed frame durations for one matching client and discards ambiguous swap chains, transition samples and nonpositive durations. It does not inject code, add an overlay or install a service. Missing readings do not affect regulation.
-- FPS is total frames divided by their display time. **Details** counts roughly one-second batches averaging above 120 FPS. Recent FPS and p99 (the slow end of the frame-time distribution) cover up to 30 valid batches. Switching apps, loading screens and menus can still affect results. For a valid comparison, repeat the same scene with the same apps and settings, alternate control and treatment, and measure both with an independent frame capture. Report lower background throughput as a tradeoff. An FPS change in different scenes does not establish an improvement.
-
-### What changes on the PC
-
-- The controller checks for a window or selection change about every 100 ms between samples. It samples CPU demand, available RAM and workers about every 750 ms while active, every two seconds otherwise. NVIDIA readings refresh about every two seconds in a game, four during other active work and twelve while idle. These are target intervals. Busy systems can take longer.
-- One supported primary process can move from Normal to Above Normal when selected or under CPU pressure. The game priority request applies only while a recognized game owns the foreground. Meetings and unrecognized applications are excluded. A selected task keeps the focus profile and reserves roughly half the CPU slots even when the user switches away. Only the selected process receives a possible increase. It does not change every process in a multi-process app.
-- **Details** shows combined read and write rates and total network send and receive rates. Two consecutive readings with at least 20 disk operations per second and at least 25 ms average service time hold new managed background starts. The next clear reading releases the disk hold. Network use is measured only. No bandwidth limits are imposed.
-- Two consecutive CPU samples at 65% or more trigger foreground protection. Creative, meeting, game, graphics or focus profiles use 50%. A single worker using at least 18% of the machine at 40% total CPU can also trigger protection. After three quiet samples, the CPU reserve clears. After two minutes without input, most categories release protection. Meetings, creative tools and recognized games stay active while focused.
-- Up to eight busy same-user, same-session workers can move temporarily from normal to below-normal Windows CPU priority, even if launched outside Guvnah. Candidates include Python, Node, encoding, headless or background rendering, compilation, compression and model processes. The exact list is in [priority.py](pcguvnah/priority.py). Outside the game profile a candidate must use at least 3% of total CPU. The foreground process, direct children, ancestors and explicitly marked priority jobs are excluded. A background worker may still be important, especially for local servers. Stop regulation if you prefer throughput.
-- A separate helper rechecks identity and creation time, tracks changes in memory, and attempts restoration when a job leaves the target set, on stop, on controller disconnect or after 15 seconds without a heartbeat. It skips jobs whose priority no longer matches its change. Ending both processes forcibly can prevent restoration.
-- At 40% CPU during active work the managed queue reserves at least one slot if possible. Sustained contention under focus reserves roughly half. At least one slot remains. Background GPU work waits at 85% utilization, at 65% for a selected task, or below 768 MiB free while active. Thermal gating uses the existing 82/76 °C thresholds. Background launches pause below 2 GiB available RAM until 2.5 GiB returns. Foreground requests still face the base capacity checks. These gates do not reclaim VRAM or impose hard caps on unrelated applications.
-- Auto + Codex checks for sustained CPU, memory, disk, GPU or thermal pressure. After six seconds plus four stable samples, the model can choose **balanced** or **focus**. A selected task or active game policy already locks focus, so automatic calls pause. Policy thresholds, worker selection and restoration stay local. Late answers are dropped when the task or pressure changes. Automatic reviews are limited to six attempts in a rolling 24 hours, at least 15 minutes apart. Monitoring continues between calls and during failures. Manual requests are separate. [See exactly what leaves the PC](PRIVACY.md).
-
-## Try a queue
-
-Open **Run queue**, choose `examples/demo.json`, review it and select **Run reviewed jobs**. The four jobs use generated data. Job 1 requests foreground priority. Job numbers start at zero. For a CLI preview followed by an explicit run, use
-
-```powershell
-python -m pcguvnah status
-python -m pcguvnah plan examples/demo.json
-python -m pcguvnah plan examples/demo.json --apply --learn
-```
-
-**Treat a plan like an executable.** It runs with your permissions, inherits your environment and can change files. Only use commands you trust. Inspect the entire plan before using --apply. Preview evaluates each request separately. The runner rechecks the live budget and other active requests.
-
-A plan is an array of 1–128 objects. Keep real plans outside this checkout. Use absolute executable paths or `@python` for the current interpreter. The working directory is inherited. Use programs that stay running until their job completes.
-
-| Field | Meaning | Default |
-|---|---|---|
-| argv | Array of executable and arguments, passed without a shell | Required |
-| threads | CPU slots and requested BLAS / OpenMP thread limit | 1 |
-| ram | Estimated RAM in MiB | 256 |
-| vram | Estimated VRAM in MiB. Zero skips GPU checks. | 0 |
-| foreground | Give the job first consideration and normal Windows priority | false |
-| exclusive_gpu | Wait for all managed GPU jobs and exclude new ones until exit. Requires positive vram. | false |
-| category | index, render, compile, inference or other | other |
-
-The scheduler starts foreground jobs first when they fit. Smaller jobs can pass an oversized request. It uses the physical core count where available, with an affinity limit. Background children start at below-normal Windows priority. Only their own process tree inherits the thread settings. Native libraries can ignore them. Memory budgets control admission and do not enforce hard limits.
-
-Interactive mode holds new jobs at 90% CPU load or below a projected 2 GiB RAM reserve. CLI `--mode batch` uses 97% and 1 GiB. A GPU request also needs 512 MiB of headroom and GPU utilization below the mode threshold. The GPU gate closes at 82 °C and reopens below 76 °C. These are scheduling choices, not hardware safety ratings. The first NVIDIA GPU reported by nvidia-smi is monitored. Missing GPU data holds GPU requests. This version does not bind processes to devices.
-
-The queue subtracts active estimates from available memory, conservatively counting some memory already in use twice. After 45 seconds without progress and with no jobs running, the queue stops. A failed job stops further launches. Stop queue or Ctrl+C prevents new launches. Already launched jobs can finish. Queue settings expire with child processes. Automatic regulation is separate and can temporarily adjust eligible background workers. Neither feature changes drivers, modifies power plans or deletes job outputs. A job's own side effects cannot be undone by the scheduler.
-
-With `--learn`, after three observations for a category the next CLI plan reserves at least 120% of the largest of the last eight sampled private memory peaks. The user estimate is always a floor. This simple estimator skips the other category. Omit the flag to ignore learned values. Samples may miss short peaks or memory used by separate services.
-
-## Optional interfaces
-
-### Ask Codex
-
-Open **Job planner**, enter CPU threads and memory in MiB, then select **Ask Codex**. The response includes a snapshot label so you can compare it with the changing live decision. The command below requests the same advice from the terminal.
-
-```powershell
-python -m pcguvnah advise --threads 2 --ram 1024 --vram 4096
-```
-
-Install the [Codex CLI](https://developers.openai.com/codex/cli/) on PATH and sign in with ChatGPT using `codex login`. Check with `codex login status`. Requires internet access, ChatGPT access to `gpt-6.3-astra` and available Codex usage. No API key is needed. Each request starts a separate [non-interactive Codex session](https://developers.openai.com/codex/noninteractive/) in a temporary folder. It does not join a chat or run continuously.
-
-The adapter checks the sign-in type, pins the model, verifies the CLI model banner and requires a structured reply matching the local decision. If unavailable or incompatible, the scheduler still works. There is no fallback provider. These manual explanations remain available alongside automatic profile selection. See [privacy](PRIVACY.md) before use.
-
-### Other integrations
-
-- **MCP** – Install `python -m pip install "mcp>=1.26,<2"`. Configure your client to run `python -m pcguvnah mcp` in this directory over stdio. The tools are `capacity_snapshot`, `request_resources` and `release_resources`. A request takes threads, ram_mib, optional vram_mib and a 1–300 second lifetime. Set `foreground=true` only for work the user explicitly prioritized. This bypasses only the extra background holds. A successful request returns a lease to release. Only clients using the same server process share the reservation book. A lease is advisory. It cannot run commands. Separate CLI queues, the GUI and other MCP servers have independent reservation books. They honor the same live controller signal.
-- **Blender** – The optional CUDA comparison uses two factory-scene renders. See [benchmark instructions](BENCHMARK.md). To schedule an actual render, use a trusted foreground Blender command with a VRAM estimate in your own plan.
-
-## Verify
-
-```powershell
-python -m unittest discover -s tests -v
-python -m pcguvnah compare --pairs 8
-```
-
-Install the optional MCP and Pillow packages to exercise their tests. See [privacy and publishing](PRIVACY.md). This preview does not run a system service, measure CPU temperatures, change fan settings or manage Docker, WSL, model storage or cache placement.
-
-[GNU GPL version 3](LICENSE)
+GPL-3.0-only · [License](LICENSE)

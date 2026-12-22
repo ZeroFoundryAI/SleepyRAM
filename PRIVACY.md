@@ -1,3 +1,13 @@
+# What stays on your PC
+
+SleepyRAM runs locally. Scanning reads known agent settings. It does not start the servers it finds. When you approve a connection it saves a backup, installs a copy of the executable in local app data and edits the server entry. The agent launches the gateway on its next start. Refreshing a tool catalog runs the server you selected.
+
+Settings, backups, cached tool descriptions and status files stay under `%LOCALAPPDATA%\SleepyRAM` or an existing `PCGuvnah\sleepy` directory. A backup can contain credentials. Keep this directory private. Restore connected servers before removing the installed files.
+
+Local Auto uses local measurements. If you choose Codex advice, the signed-in Codex CLI sends aggregate measurements and job estimates to the provider. VRAM release is optional and contacts local Ollama or ComfyUI endpoints. Jobs and third-party MCP tools run with your permissions and may use the network. Review them before connecting them.
+
+## Earlier Python edition
+
 # Data boundaries
 
 ## Local use

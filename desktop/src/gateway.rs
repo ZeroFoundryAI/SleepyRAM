@@ -1,0 +1,783 @@
+//! Newline-delimited MCP proxy. A single event loop owns child lifecycle and request bookkeeping.
+mod pool;
+use crate::runtime::*;
+use serde_json::{json, Value as V};
+use std::{
+    collections::{HashMap, HashSet},
+    io::{self, BufRead, BufReader, Read, Write},
+    path::PathBuf,
+    sync::mpsc::{self, SyncSender},
+    thread,
+    time::{Duration, Instant},
+};
+const VERSION: &str = "2025-11-25";
+const PROTOS: [&str; 4] = ["2024-11-05", "2025-03-26", "2025-06-18", VERSION];
+const LISTS: [(&str, &str); 4] = [
+    ("tools/list", "tools"),
+    ("resources/list", "resources"),
+    ("resources/templates/list", "resourceTemplates"),
+    ("prompts/list", "prompts"),
+];
+
+enum Event {
+    Agent(V, Vec<u8>),
+    Server(u64, V, Vec<u8>),
+    Controls,
+    Gone(u64),
+    End,
+    Invalid,
+}
+fn reader(input: impl Read + Send + 'static, gen: Option<u64>, out: SyncSender<Event>) {
+    thread::spawn(move || {
+        let mut buf = BufReader::with_capacity(64 * 1024, input);
+        loop {
+            let mut line = Vec::with_capacity(1024);
+            if !matches!(buf.by_ref().take(256*1024*1024).read_until(b'\n',&mut line),Ok(n) if n>0&&n<256*1024*1024)
+            {
+                break;
+            }
+            let msg = match serde_json::from_slice::<V>(&line) {
+                Ok(v) => {
+                    if !line.ends_with(b"\n") {
+                        line.push(b'\n');
+                    }
+                    if let Some(i) = gen {
+                        Event::Server(i, v, line)
+                    } else {
+                        Event::Agent(v, line)
+                    }
+                }
+                Err(_) if gen.is_some() => continue,
+                Err(_) => Event::Invalid,
+            };
+            if out.send(msg).is_err() {
+                return;
+            }
+        }
+        let _ = out.send(gen.map(Event::Gone).unwrap_or(Event::End));
+    });
+}
+// Watch only the two control directories, never the gateway heartbeat directory.
+// A missed wakeup or unsupported filesystem falls back to periodic reconciliation.
+fn watch(base: PathBuf, tx: SyncSender<Event>) {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::{
+        Foundation::{INVALID_HANDLE_VALUE, WAIT_OBJECT_0},
+        Storage::FileSystem::{
+            FindCloseChangeNotification, FindFirstChangeNotificationW, FindNextChangeNotification,
+            FILE_NOTIFY_CHANGE_FILE_NAME, FILE_NOTIFY_CHANGE_LAST_WRITE,
+        },
+        System::Threading::WaitForMultipleObjects,
+    };
+    let orders = base.join("orders");
+    if validate(&orders).is_err() || std::fs::create_dir_all(&orders).is_err() {
+        return;
+    }
+    thread::spawn(move || {
+        let mut handles = Vec::new();
+        for folder in [base, orders] {
+            let path: Vec<u16> = folder.as_os_str().encode_wide().chain(Some(0)).collect();
+            // The path is NUL terminated. This thread exclusively owns both handles.
+            let h = unsafe {
+                FindFirstChangeNotificationW(
+                    path.as_ptr(),
+                    0,
+                    FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_LAST_WRITE,
+                )
+            };
+            if h != INVALID_HANDLE_VALUE {
+                handles.push(h);
+            }
+        }
+        while !handles.is_empty() {
+            let result = unsafe {
+                WaitForMultipleObjects(handles.len() as u32, handles.as_ptr(), 0, u32::MAX)
+            };
+            let Some(&h) = handles.get(result.wrapping_sub(WAIT_OBJECT_0) as usize) else {
+                break;
+            };
+            if unsafe { FindNextChangeNotification(h) } == 0 {
+                break;
+            }
+            // The writer publishes via a temporary file and an atomic rename.
+            // Wait out the short write burst so opening the old policy does not
+            // compete with the rename. Reconciliation still runs on a timer.
+            thread::sleep(Duration::from_millis(3));
+            if tx.send(Event::Controls).is_err() {
+                break;
+            }
+        }
+        for h in handles {
+            unsafe {
+                FindCloseChangeNotification(h);
+            }
+        }
+    });
+}
+
+fn send(stream: impl Write, v: &V) -> Result<()> {
+    // A pipe is not a buffered file. Serialize once instead of issuing a system
+    // call per key, quote and string fragment.
+    let mut line = serde_json::to_vec(v).map_err(|_| "Invalid MCP message")?;
+    line.push(b'\n');
+    raw(stream, &line)
+}
+fn raw(mut stream: impl Write, line: &[u8]) -> Result<()> {
+    stream
+        .write_all(line)
+        .and_then(|_| stream.flush())
+        .map_err(|_| "MCP stream closed".into())
+}
+fn emit(v: &V) -> Result<()> {
+    send(io::stdout().lock(), v)
+}
+fn response(id: &V, v: &V) -> Result<()> {
+    emit(&json!({"jsonrpc":"2.0","id":id,"result":v}))
+}
+fn err(id: &V, msg: &str) -> Result<()> {
+    emit(&json!({"jsonrpc":"2.0","id":id,"error":{"code":-32603,"message":msg}}))
+}
+fn method(v: &V) -> &str {
+    v["method"].as_str().unwrap_or("")
+}
+fn proto(v: &V) -> &str {
+    v["params"]["protocolVersion"].as_str().unwrap_or("")
+}
+fn request(id: &str, m: &str, p: V) -> V {
+    json!({"id":id,"method":m,"params":p,"jsonrpc":"2.0"})
+}
+fn catalog_hello(r: &V) -> V {
+    let ok = r["capabilities"].as_object().is_some_and(|c| {
+        c.iter().all(|(k, v)| {
+            matches!(
+                k.as_str(),
+                "tools" | "resources" | "prompts" | "logging" | "completions"
+            ) || (k == "experimental" && v == &json!({}))
+        })
+    });
+    json!({"protocolVersion":r["protocolVersion"],"serverInfo":r["serverInfo"],"instructions":r["instructions"].as_str().unwrap_or(""),"capabilities":r["capabilities"],"cacheable":ok})
+}
+// Heartbeats are disposable observations. Publish whole JSON records to readers,
+// but do not force a disk flush on the request path. Config, catalog and backup
+// writes still use runtime::save/replace with durable file synchronization.
+fn publish_heartbeat(path: &std::path::Path, record: &V) -> Result<()> {
+    use std::fs;
+    validate(path)?;
+    let dir = path.parent().ok_or("Missing gateway directory")?;
+    fs::create_dir_all(dir).map_err(|_| "Gateway directory unavailable")?;
+    let temp = dir.join(format!(
+        ".beat-{}-{}.tmp",
+        std::process::id(),
+        now().to_bits()
+    ));
+    let mut file = fs::OpenOptions::new()
+        .create_new(true)
+        .write(true)
+        .open(&temp)
+        .map_err(|_| "Cannot create heartbeat")?;
+    let result = serde_json::to_vec(record)
+        .map_err(io::Error::other)
+        .and_then(|bytes| file.write_all(&bytes));
+    drop(file);
+    if result.is_ok() && fs::rename(&temp, path).is_ok() {
+        return Ok(());
+    }
+    // A reader may briefly prevent replacement. Keep the last complete
+    // heartbeat and let the next periodic tick refresh it, without blocking RPC.
+    let _ = fs::remove_file(temp);
+    Err("Heartbeat update deferred".into())
+}
+
+struct Gateway {
+    base: PathBuf,
+    beat: PathBuf,
+    catalog: PathBuf,
+    cat: V,
+    name: String,
+    client: String,
+    scope: String,
+    argv: Vec<String>,
+    idle: f64,
+    timeout: f64,
+    stateful: bool,
+    refresh: bool,
+    tx: SyncSender<Event>,
+    child: Option<Tree>,
+    gen: u64,
+    hello: Option<V>,
+    direct: bool,
+    starting: Option<Instant>,
+    // Do not hold both a parsed payload and a second full copy during startup.
+    queued: Vec<(V, Vec<u8>)>,
+    queued_bytes: usize,
+    refresh_again: bool,
+    list_id: String,
+    pending: HashMap<String, V>,
+    subscriptions: HashSet<String>,
+    last: f64,
+    last_nap: f64,
+    last_order: f64,
+    held: f64,
+    last_beat: f64,
+    priority: String,
+    page: usize,
+    items: Vec<V>,
+    pages: u32,
+    changed: bool,
+    ready: bool,
+}
+impl Gateway {
+    fn spawn(&mut self) -> Result<()> {
+        let mut child = Tree::start(&self.argv)?;
+        self.gen += 1;
+        reader(
+            child.child.stdout.take().unwrap(),
+            Some(self.gen),
+            self.tx.clone(),
+        );
+        self.child = Some(child);
+        self.last = now();
+        self.last_beat = 0.;
+        if !self.direct {
+            self.starting = Some(Instant::now());
+            let mut init = self.hello.clone().ok_or("Missing initialize request")?;
+            init["id"] = json!("sleepy:init");
+            self.down(&init)?;
+        }
+        Ok(())
+    }
+    fn stop(&mut self) {
+        self.gen += 1;
+        self.child = None;
+        self.starting = None;
+        self.queued.clear();
+        self.queued_bytes = 0;
+        self.refresh_again = false;
+        self.list_id.clear();
+        self.pending.clear();
+        self.subscriptions.clear();
+        self.last_beat = 0.;
+        self.ready = false;
+        self.page = 4;
+        self.items.clear();
+        self.changed = false;
+    }
+    fn down(&mut self, v: &V) -> Result<()> {
+        let input = self
+            .child
+            .as_mut()
+            .and_then(|t| t.child.stdin.as_mut())
+            .ok_or("No active server")?;
+        send(input, v)
+    }
+    fn forward(&mut self, v: V, line: &[u8]) -> Result<()> {
+        if v.get("id").is_some() && !method(&v).is_empty() {
+            let id = v["id"].to_string();
+            if self.pending.contains_key(&id)
+                || (!self.list_id.is_empty() && v["id"] == self.list_id)
+            {
+                return err(&v["id"], "Request ID already in flight");
+            }
+            self.pending.insert(id,json!({"id":v["id"],"method":method(&v),"uri":v["params"]["uri"],"cursor":v["params"]["cursor"]}));
+        }
+        self.last = now();
+        let input = self
+            .child
+            .as_mut()
+            .and_then(|t| t.child.stdin.as_mut())
+            .ok_or("No active server")?;
+        raw(input, line)
+    }
+    fn save_cat(&self) -> Result<()> {
+        save(&self.catalog, &self.cat)
+    }
+    fn agent(&mut self, v: V, line: Vec<u8>) -> Result<()> {
+        let m = method(&v);
+        if self.hello.is_none() {
+            let p = proto(&v);
+            self.direct = self.stateful
+                || m != "initialize"
+                || !PROTOS.contains(&p)
+                || self.cat["handshakes"][p]["cacheable"] != true
+                || !self.cat["tools"].is_array();
+            self.hello = Some(v.clone());
+            if self.direct {
+                self.spawn()?;
+            }
+        }
+        if self.direct {
+            return self.forward(v, &line);
+        }
+        if m == "initialize" {
+            let mut hello = self.cat["handshakes"][proto(&v)].clone();
+            if let Some(h) = hello.as_object_mut() {
+                h.remove("cacheable");
+            }
+            if hello["capabilities"]["tools"].is_object() {
+                hello["capabilities"]["tools"]["listChanged"] = json!(true)
+            }
+            hello["instructions"] = json!(format!(
+                "{}\nStarts on demand. The first call may take a moment.",
+                hello["instructions"].as_str().unwrap_or("")
+            ));
+            return response(&v["id"], &hello);
+        }
+        if m == "notifications/initialized" {
+            return Ok(());
+        }
+        if m == "ping" {
+            return response(&v["id"], &json!({}));
+        }
+        if m == "notifications/cancelled" {
+            let id = &v["params"]["requestId"];
+            self.queued.retain(|(x, _)| x.get("id") != Some(id));
+            self.queued_bytes = self.queued.iter().map(|(_, line)| line.len()).sum();
+            self.pending.remove(&id.to_string());
+            if self.starting.is_some() && self.queued.is_empty() {
+                self.stop();
+                return Ok(());
+            }
+            return if self.child.is_some() {
+                self.down(&v)
+            } else {
+                Ok(())
+            };
+        }
+        if self.child.is_none() && v["params"]["cursor"].is_null() {
+            if m == "tools/list" {
+                return response(&v["id"], &json!({"tools":self.cat["tools"]}));
+            }
+            if LISTS.iter().any(|x| x.0 == m) && self.cat[m].is_object() {
+                return response(&v["id"], &self.cat[m]);
+            }
+            if m == "logging/setLevel" {
+                return response(&v["id"], &json!({}));
+            }
+            if m.is_empty() || v.get("id").is_none() {
+                return Ok(());
+            }
+        }
+        if self.child.is_none() {
+            if let Err(e) = self.spawn() {
+                self.stop();
+                return err(&v["id"], &e);
+            }
+        }
+        if self.starting.is_some() {
+            // Responses to server requests during initialization must bypass
+            // the work queue or both peers can wait for one another forever.
+            if m.is_empty() {
+                return self.forward(v, &line);
+            }
+            if self.queued.len() >= 512
+                || self.queued_bytes.saturating_add(line.len()) > 256 * 1024 * 1024
+            {
+                return err(&v["id"], "Too much pending work during startup");
+            }
+            self.queued_bytes += line.len();
+            self.queued.push((json!({"id":v["id"],"method":m,"params":{"uri":v["params"]["uri"],"cursor":v["params"]["cursor"]}}),line));
+            return Ok(());
+        }
+        self.forward(v, &line)
+    }
+    fn next_page(&mut self, cursor: V) -> Result<()> {
+        while self.page < LISTS.len() {
+            let (m, _) = LISTS[self.page];
+            let cap = m.split('/').next().unwrap();
+            let p = proto(self.hello.as_ref().unwrap());
+            if self.cat["handshakes"][p]["capabilities"].get(cap).is_none() {
+                self.page += 1;
+                continue;
+            }
+            self.pages += 1;
+            if self.pages > 1000 {
+                return Err("Excessive catalog pagination".into());
+            }
+            self.list_id = format!("sleepy:list:{}:{}", self.gen, self.pages);
+            while self.pending.contains_key(&json!(self.list_id).to_string()) {
+                self.list_id.push('_');
+            }
+            return self.down(&request(
+                &self.list_id,
+                m,
+                if cursor.is_null() {
+                    json!({})
+                } else {
+                    json!({"cursor":cursor})
+                },
+            ));
+        }
+        self.list_id.clear();
+        self.save_cat()?;
+        self.ready = true;
+        if self.refresh_again {
+            self.refresh_again = false;
+            self.page = 0;
+            self.pages = 0;
+            self.changed = true;
+            return self.next_page(V::Null);
+        }
+        if self.changed {
+            self.changed = false;
+            emit(&json!({"jsonrpc":"2.0","method":"notifications/tools/list_changed"}))?
+        }
+        Ok(())
+    }
+    fn server(&mut self, v: V, line: &[u8]) -> Result<()> {
+        let m = method(&v);
+        if !m.is_empty() {
+            if !self.direct && m == "notifications/tools/list_changed" {
+                if self.starting.is_some() || self.page < LISTS.len() {
+                    self.refresh_again = true;
+                    return Ok(());
+                }
+                self.page = 0;
+                self.pages = 0;
+                self.items.clear();
+                self.changed = true;
+                return self.next_page(V::Null);
+            }
+            return if self.refresh {
+                Ok(())
+            } else {
+                raw(io::stdout().lock(), line)
+            };
+        }
+        let r = &v["result"];
+        if !self.direct && self.starting.is_some() && v["id"] == "sleepy:init" {
+            let p = proto(self.hello.as_ref().unwrap()).to_string();
+            if !r.is_object()
+                || r["protocolVersion"] != p
+                || (!self.refresh
+                    && self.cat["handshakes"][&p]["protocolVersion"] != r["protocolVersion"])
+            {
+                if let Some(h) = self.cat["handshakes"].as_object_mut() {
+                    h.remove(&p);
+                }
+                self.save_cat()?;
+                if self.refresh {
+                    return Err("Incompatible protocol".into());
+                }
+                for (q, _) in &self.queued {
+                    err(
+                        &q["id"],
+                        "Server protocol changed. Please restart the AI agent.",
+                    )?
+                }
+                self.stop();
+                return Ok(());
+            }
+            self.cat["handshakes"][&p] = catalog_hello(r);
+            self.down(&json!({"jsonrpc":"2.0","method":"notifications/initialized"}))?;
+            if self.refresh {
+                self.page = 0;
+                return self.next_page(V::Null);
+            }
+            self.starting = None;
+            self.queued_bytes = 0;
+            for (q, bytes) in std::mem::take(&mut self.queued) {
+                self.forward(q, &bytes)?
+            }
+            if self.refresh_again {
+                self.refresh_again = false;
+                self.page = 0;
+                self.pages = 0;
+                self.changed = true;
+                return self.next_page(V::Null);
+            }
+            return Ok(());
+        }
+        if self.page < LISTS.len() && v["id"] == self.list_id {
+            let (method, key) = LISTS[self.page];
+            if let Some(arr) = r[key].as_array() {
+                self.items.extend(arr.iter().cloned());
+                if r["nextCursor"].as_str().is_some_and(|s| !s.is_empty()) {
+                    return self.next_page(r["nextCursor"].clone());
+                }
+                let items = std::mem::take(&mut self.items);
+                if key == "tools" {
+                    self.cat[key] = json!(items)
+                } else {
+                    self.cat[method] = json!({(key):items})
+                }
+            } else if self.page == 0 && self.refresh {
+                return Err("Tool listing failed".into());
+            }
+            self.page = if self.changed { 4 } else { self.page + 1 };
+            self.pages = 0;
+            return self.next_page(V::Null);
+        }
+        if let Some(q) = self.pending.remove(&v["id"].to_string()) {
+            self.last = now();
+            let op = method(&q);
+            if r.is_object() {
+                if op == "initialize" && self.direct {
+                    let p = proto(self.hello.as_ref().unwrap());
+                    if PROTOS.contains(&p) && r["protocolVersion"] == p {
+                        self.cat["handshakes"][p] = catalog_hello(r)
+                    }
+                }
+                if LISTS.iter().any(|l| l.0 == op) && q["cursor"].is_null() {
+                    if !r["nextCursor"].is_null() {
+                        self.cat
+                            .as_object_mut()
+                            .unwrap()
+                            .remove(if op == "tools/list" { "tools" } else { op });
+                    } else if op == "tools/list" {
+                        self.cat["tools"] = r["tools"].clone()
+                    } else {
+                        self.cat[op] = r.clone()
+                    }
+                    if self.save_cat().is_ok()
+                        && self.direct
+                        && !self.stateful
+                        && op == "tools/list"
+                        && self.cat["tools"].is_array()
+                    {
+                        let p = proto(self.hello.as_ref().unwrap());
+                        if PROTOS.contains(&p) && self.cat["handshakes"][p]["cacheable"] == true {
+                            self.direct = false;
+                            self.ready = true;
+                        }
+                    }
+                }
+                if let Some(uri) = q["uri"].as_str() {
+                    if op == "resources/subscribe" {
+                        self.subscriptions.insert(uri.into());
+                    }
+                    if op == "resources/unsubscribe" {
+                        self.subscriptions.remove(uri);
+                    }
+                }
+            }
+        }
+        raw(io::stdout().lock(), line)
+    }
+    fn controls(&mut self) -> Result<()> {
+        let t = now();
+        let nap = read(&self.base.join("nap.json"));
+        let at = nap["requested_at"].as_f64().unwrap_or_default();
+        let order = read(
+            &self
+                .base
+                .join("orders")
+                .join(format!("{}.json", std::process::id())),
+        );
+        let stamp = order["at"].as_f64().unwrap_or_default();
+        let mut limit = self.idle;
+        if at > self.last_nap && at >= t - 60. && at <= t + 5. {
+            self.last_nap = at;
+            limit = limit.min(nap["min_idle_seconds"].as_u64().unwrap_or(60) as f64)
+        }
+        if stamp > self.last_order && stamp >= t - 60. && stamp <= t + 5. {
+            self.last_order = stamp;
+            self.held = order["keep_until"]
+                .as_f64()
+                .filter(|u| *u > t && *u <= t + 3600.)
+                .unwrap_or(0.);
+            if order["sleep"] == true {
+                limit = 0.;
+            }
+            self.last_beat = 0.;
+        }
+        let busy = !self.pending.is_empty() || self.starting.is_some() || self.page < 4;
+        let stay = self.direct || self.stateful || !self.subscriptions.is_empty();
+        if self.child.is_some() && !busy && !stay && t >= self.held && t - self.last >= limit {
+            self.stop()
+        }
+        let policy = policy_value(&read(&self.base.join("policy.json")));
+        let interval = if self.child.is_some() { 1.5 } else { 5.0 };
+        if t - self.last_beat >= interval || policy != self.priority {
+            self.last_beat = t;
+            self.priority = policy.into();
+            let (rss, ok) = self
+                .child
+                .as_ref()
+                .map(|tr| tr.measure(policy))
+                .unwrap_or((0, false));
+            let pid = self.child.as_ref().map(|tr| tr.child.id());
+            let state = if pid.is_none() {
+                "asleep"
+            } else if busy {
+                "busy"
+            } else {
+                "awake"
+            };
+            publish_heartbeat(
+                &self.beat,
+                &json!({"server":self.name,"client":self.client,"scope":self.scope,
+        "state":state,"gateway_pid":std::process::id(),"child_pid":pid,"rss_bytes":rss,"priority":policy,
+        "priority_confirmed":ok,"in_flight":self.pending.len()+self.queued.len(),"updated_at":t,
+        "idle_seconds":pid.map(|_|(t-self.last).max(0.)),"last_call_at":if self.last==0.{None}else{Some(self.last)},
+        "mode":if stay{"connected"}else{"on-demand"},"kept_until":self.held,"version":env!("CARGO_PKG_VERSION")}),
+            )?;
+        }
+        Ok(())
+    }
+}
+impl Drop for Gateway {
+    fn drop(&mut self) {
+        self.stop();
+        if !self.refresh {
+            let _ = std::fs::remove_file(&self.beat);
+        }
+    }
+}
+pub fn run(args: &[String]) -> Result<()> {
+    if args.first().map(String::as_str) == Some("worker-pool") {
+        return pool::run(&args[1..]);
+    }
+    if args.get(1).map(String::as_str) == Some("pool") {
+        return Err("Use the dedicated worker-pool command.".into());
+    }
+    let split = args
+        .iter()
+        .position(|s| s == "--")
+        .ok_or("Supply a server after --")?;
+    let argv = args[split + 1..].to_vec();
+    if argv.is_empty() {
+        return Err("Missing server command".into());
+    }
+    let flags = &args[..split];
+    let get = |key: &str, default: &str| {
+        flags
+            .windows(2)
+            .find(|a| a[0] == key)
+            .map(|a| a[1].clone())
+            .unwrap_or_else(|| default.into())
+    };
+    let client = get("--client", "local");
+    let name = get("--name", "server");
+    let scope = get("--scope", "");
+    let base = root()?;
+    let id = hash(serde_json::to_vec(&json!([client, name, scope, argv])).unwrap());
+    let catalog = base.join("catalogs").join(format!("rust-{id}.json"));
+    let mut cat = read(&catalog);
+    if !cat["handshakes"].is_object() {
+        cat = json!({"handshakes":{}})
+    }
+    let beat = base
+        .join("gateways")
+        .join(format!("{}.json", std::process::id()));
+    let refresh = flags.iter().any(|s| s == "--refresh");
+    let (tx, rx) = mpsc::sync_channel(16);
+    let mut g = Gateway {
+        base,
+        beat,
+        catalog,
+        cat,
+        name,
+        client,
+        scope,
+        argv,
+        idle: get("--idle", "600")
+            .parse::<u64>()
+            .unwrap_or(600)
+            .clamp(1, 86400) as f64,
+        timeout: get("--startup", "120")
+            .parse::<u64>()
+            .unwrap_or(120)
+            .clamp(1, 3600) as f64,
+        stateful: flags.iter().any(|s| s == "--stateful"),
+        refresh,
+        tx: tx.clone(),
+        child: None,
+        gen: 0,
+        hello: None,
+        direct: false,
+        starting: None,
+        queued: vec![],
+        queued_bytes: 0,
+        refresh_again: false,
+        list_id: String::new(),
+        pending: HashMap::new(),
+        subscriptions: HashSet::new(),
+        last: 0.,
+        last_nap: now(),
+        last_order: now(),
+        held: 0.,
+        last_beat: 0.,
+        priority: String::new(),
+        page: 4,
+        items: vec![],
+        pages: 0,
+        changed: false,
+        ready: false,
+    };
+    if refresh {
+        g.hello = Some(request(
+            "init",
+            "initialize",
+            json!({"protocolVersion":VERSION,"capabilities":{},"clientInfo":{"name":"SleepyRAM","version":"1"}}),
+        ));
+        g.spawn()?
+    } else {
+        watch(g.base.clone(), tx.clone());
+        reader(io::stdin(), None, tx)
+    }
+    let mut poll = Instant::now();
+    loop {
+        let mut changed = false;
+        let cadence = if g.child.is_some() {
+            Duration::from_millis(500)
+        } else {
+            Duration::from_secs(2)
+        };
+        let mut wait = cadence.saturating_sub(poll.elapsed());
+        if g.child.is_some()
+            && !g.direct
+            && !g.stateful
+            && g.pending.is_empty()
+            && g.starting.is_none()
+            && g.subscriptions.is_empty()
+            && g.page == LISTS.len()
+        {
+            let remaining = ((g.last + g.idle).max(g.held) - now()).clamp(0., 2.);
+            wait = wait.min(Duration::from_secs_f64(remaining));
+        }
+        match rx.recv_timeout(wait) {
+            Err(mpsc::RecvTimeoutError::Timeout) => changed = true,
+            Ok(Event::End) => break,
+            Ok(Event::Invalid) => err(&V::Null, "Invalid JSON")?,
+            Ok(Event::Controls) => changed = true,
+            Ok(Event::Agent(v, bytes)) => g.agent(v, bytes)?,
+            Ok(Event::Server(gen, v, bytes)) if gen == g.gen => g.server(v, &bytes)?,
+            Ok(Event::Gone(gen)) if gen == g.gen => {
+                if refresh {
+                    return Err("Server closed during discovery".into());
+                }
+                if g.direct {
+                    break;
+                }
+                for q in g.pending.values().chain(g.queued.iter().map(|(v, _)| v)) {
+                    err(&q["id"], "Server exited before replying")?
+                }
+                g.stop();
+            }
+            _ => {}
+        }
+        if g.refresh && g.ready {
+            break;
+        }
+        if g.starting
+            .is_some_and(|t| t.elapsed().as_secs_f64() > g.timeout)
+        {
+            if refresh {
+                return Err("Server initialization timed out".into());
+            }
+            for (q, _) in &g.queued {
+                err(&q["id"], "Server initialization timed out")?
+            }
+            g.stop();
+        }
+        if changed || g.last_beat == 0. || poll.elapsed() >= cadence {
+            if !refresh {
+                if let Err(e) = g.controls() {
+                    eprintln!("Gateway status: {e}");
+                }
+            }
+            poll = Instant::now()
+        }
+    }
+    Ok(())
+}
