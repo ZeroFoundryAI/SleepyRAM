@@ -12,12 +12,19 @@ parser.add_argument("--exe", type=Path, required=True, help="SleepyRAM.exe to ru
 parser.add_argument("--compare-exe", type=Path, help="Compare this earlier managed EXE with --exe instead of direct mode")
 parser.add_argument("--out", type=Path, required=True, help="New JSON result file")
 parser.add_argument("--pairs", type=int, default=5, choices=range(1, 21))
+parser.add_argument("--servers", type=int, default=8, choices=(8, 54))
 parser.add_argument(
     "--cargo-home",
     type=Path,
     default=Path(os.getenv("CARGO_HOME", Path.home() / ".cargo")),
 )
 options = parser.parse_args()
+count = options.servers
+idle = 5 if count == 8 else 20
+ticks = 20 * (idle + 5)
+def check_capacity():
+    if count == 54 and psutil.virtual_memory().available < 4096 * 1048576:
+        raise RuntimeError("Stopping scale test to preserve desktop headroom")
 target = options.out.resolve()
 if target.exists():
     raise SystemExit("Choose a new result path.")
@@ -59,7 +66,8 @@ for name in packages:
 class Files:
     def __init__(self, i, managed, profile):
         self.i = i
-        root = w / "code" / packages[i]
+        check_capacity()
+        root = w / "code" / packages[i % len(packages)]
         profile.mkdir(parents=True)
         env = {
             **{
@@ -90,7 +98,7 @@ class Files:
                 "--name",
                 "server" + str(i),
                 "--idle",
-                "5",
+                str(idle),
             ]
             sp.run(
                 front + ["--refresh", "--"] + server,
@@ -142,7 +150,7 @@ class Files:
         return v["result"]
 
     def read(self, n):
-        group = roots[self.i]
+        group = roots[self.i % len(roots)]
         f, actual = group[n % len(group)]
         v = self.call(
             "tools/call", dict(name="read_text_file", arguments={"path": str(f)})
@@ -167,9 +175,11 @@ def sample():
 def run(pair, managed):
     root = w / "file-runs" / str(time.time_ns())
     calls = 0
-    with cf.ThreadPoolExecutor(max_workers=10) as pool:
+    with cf.ThreadPoolExecutor(max_workers=10 if count == 8 else 6) as pool:
         try:
-            cc = list(pool.map(lambda i: Files(i, managed, root / str(i)), range(8)))
+            futures = [pool.submit(Files,i,managed,root / str(i)) for i in range(count)]
+            cf.wait(futures)
+            cc = [f.result() for f in futures]
 
             def batch(clist, n):
                 return [
@@ -180,21 +190,23 @@ def run(pair, managed):
             batch(cc, 0)
             start = time.perf_counter()
             for k in range(16):
-                batch(cc, 8 * k)
+                check_capacity()
+                batch(cc, count * k)
             elapsed = time.perf_counter() - start
             awake = sample()
-            assert awake["servers"] == 8
+            assert awake["servers"] == count
             start = time.perf_counter()
             active = []
             loaded = 0
-            for k in range(200):
+            for k in range(ticks):
                 time.sleep(max(0, start + 0.05 * k - time.perf_counter()))
                 jobs = [pool.submit(cc[0].read, k * 5 + j) for j in range(5)]
-                if k in (140, 160, 180):
+                if k in (ticks-60, ticks-40, ticks-20):
+                    check_capacity()
                     active.append(sample())
                 loaded += sum(f.result() for f in jobs)
             seconds = time.perf_counter() - start
-            assert all(a["servers"] == (1 if managed else 8) for a in active), active
+            assert all(a["servers"] == (1 if managed else count) for a in active), active
             start = time.perf_counter()
             batch(cc[1:], 0)
             wake = time.perf_counter() - start
@@ -212,22 +224,22 @@ def run(pair, managed):
                 if not managed:
                     after += int(client.p.poll() is None)
             # A slow parallel wake can outlast the first server's idle timer.
-            # Keep the original eight-live check for direct vs managed trials.
+            # Verify the full server count for direct vs managed trials.
             if not options.compare_exe:
-                assert after == 8
+                assert after == count
             return dict(
                 servers_after_wake=after,
                 pair=pair,
                 managed=managed,
                 all_active=awake,
-                all_active_128_s=elapsed,
+                all_active_s=elapsed,
                 under_load=active,
                 median_mib=statistics.median(a["private_mib"] for a in active),
-                one_active_reads=1000,
+                one_active_reads=ticks * 5,
                 bytes_read=loaded,
                 active_s=seconds,
-                seven_wake_s=wake,
-                verified=8 + 128 + 1000 + 7,
+                remaining_wake_s=wake,
+                verified=count * 17 + ticks * 5 + count - 1,
             )
         finally:
             for c in clients:
@@ -238,6 +250,7 @@ def run(pair, managed):
 
 
 record = dict(
+    instances=count, idle_seconds=idle, max_concurrency=10 if count==8 else 6,
     sha256=sha(exe.read_bytes()),
     filesystem=json.loads((app / "package.json").read_bytes())["version"],
     node=sp.check_output([node, "--version"], text=True).strip(),
@@ -259,6 +272,9 @@ for i in range(1, options.pairs + 1):
             exe = candidate if use_candidate else baseline
         managed = use_candidate or options.compare_exe is not None
         row = run(i, managed)
+        if count == 8:
+            row["seven_wake_s"] = row["remaining_wake_s"]
+            row["all_active_128_s"] = row["all_active_s"]
         if options.compare_exe:
             row["build"] = "candidate" if use_candidate else "baseline"
         record["rows"].append(row)
@@ -271,6 +287,6 @@ for i in range(1, options.pairs + 1):
             row.get("build", managed),
             row["all_active"],
             row["median_mib"],
-            row["seven_wake_s"],
+            row["remaining_wake_s"],
             flush=True,
         )

@@ -1,6 +1,6 @@
 # Repeat the file workload on Windows
 
-The [published results](../docs/files-v0.1.1.json) came from the Windows executable in [v0.1.1](https://github.com/ZeroFoundryAI/SleepyRAM/releases/tag/v0.1.1). This optional test harness is a portable copy of the measurement script. SleepyRAM runs without it.
+The [earlier results](../docs/files-v0.1.1.json) came from the Windows executable in [v0.1.1](https://github.com/ZeroFoundryAI/SleepyRAM/releases/tag/v0.1.1). This optional test harness is a portable copy of the measurement script. SleepyRAM runs without it.
 
 You need Windows x64, Node 24 with npm, Python 3.12 or later, and Cargo. Use an ordinary terminal in the repository root. Download SleepyRAM.exe there or supply another path to a trusted build. Cargo fetches the locked Rust packages whose source code we used as test data. You do not have to compile them.
 
@@ -39,3 +39,14 @@ To repeat the [matched release check](../docs/paired-versions.json), put the two
 ```
 
 Both conditions use managed connections. The first pair starts with the baseline and the order alternates. The JSON identifies each EXE by SHA-256 and each run by build. This timing mode records the live server count after the last reply in `servers_after_wake`. The first active server can time out while waiting for the other seven. Check this field before claiming all eight were live together. The ordinary direct comparison requires eight live servers at that point. Both modes verify every read and the active process counts before the wake.
+
+
+## 54 instances
+
+Use the v0.1.2 executable and the same setup above. This test starts 54 separate Node processes and may use over 6 GiB while loading. Allow ample headroom. The script checks available memory during startup and sampling and stops the test if it observes less than 4 GiB free.
+
+```powershell
+.venv\Scripts\python.exe scripts/benchmark_files.py --exe .\SleepyRAM.exe --servers 54 --pairs 3 --out scale.json
+```
+
+See the [method](../BENCHMARK.md) and [raw results](../docs/files-54-v0.1.2.json). The 54-instance harness uses a 20-second idle timer, cycles eight source trees and caps concurrency at six. The `remaining_wake_s` field measures the whole returning group.

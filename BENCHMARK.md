@@ -1,6 +1,25 @@
 # SleepyRAM on Windows x64
 
-See [v0.1.2 gateway checks and file measurements](docs/live-gateway-checks.md) for the new Windows build.
+## v0.1.2
+
+### One server reading, the rest idle
+
+We started **54 Node.js MCP file servers** on one Windows PC. One kept reading code. SleepyRAM let the other 53 sleep. Median private memory for those process trees fell from **4,077.02 MiB to 247.26 MiB**, including the gateways. That’s **93.9%** less, a difference of **3.74 GiB** in this workload. Getting all 53 back took **7.89 seconds** with six reads in flight at a time.
+
+| Server instances | Direct | SleepyRAM | Reduction | All idle servers reply, already running | All reply after sleep |
+|---|---:|---:|---:|---:|---:|
+| 54 | 4,077.02 MiB | 247.26 MiB | 93.9% | 32.8 ms | 7.89 s |
+| 8 | 673.18 MiB | 170.52 MiB | 74.7% | 5.0 ms | 0.74 s |
+
+The 54-server test ran three pairs with a 20-second idle timer and up to six concurrent requests. The eight-server test ran five pairs with a five-second timer and requested all seven returning servers together. The default idle timer is ten minutes. Each instance ran the same read-only MCP filesystem package. The tests used eight source trees, with the larger test cycling through them.
+
+All **20,826 reads** in the larger test and **11,430 reads** in the smaller one matched the source files. With all 54 loaded, private memory went from 5,901.36 to 5,248.04 MiB. With all eight loaded it went from 874.20 to 889.49 MiB. The gateways add overhead while everything is active. The measurements exclude the dashboard, driver and unrelated programs. They describe one PC and two workloads. They do not set a server limit or predict savings for every tool.
+
+The driver warms each catalog once. It reads one file on each instance, issues 16 rounds of reads across all instances, and verifies the live process count. One instance then serves 2,500 reads in the larger test or 1,000 in the smaller test. For the larger workload the samples are taken 22, 23 and 24 seconds into that phase. For the smaller one they are taken at 7, 8 and 9 seconds. Each row records the median of those three measurements. The table uses the median across rows for each configuration. The last step verifies every returning reply and counts all running Node servers. Pair order alternates.
+
+The first attempt at the third 54-server pair stopped during the managed run when available memory fell below 4 GiB. We repeated both sides. The raw file retains the unpaired direct row under `excluded`. Only complete pairs count toward the table and read totals.
+
+[54-server rows](docs/files-54-v0.1.2.json) · [Eight-server rows](docs/files-v0.1.2.json) · [Gateway checks](docs/live-gateway-checks.md) · [Repeat the tests](scripts/README.md)
 
 ## v0.1.1
 

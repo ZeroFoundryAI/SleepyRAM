@@ -4,13 +4,20 @@
 
 You ask your coding agent to read one file. An hour later, the file server is still sitting in memory. SleepyRAM lets that server shut down between requests and starts it again the next time you need it.
 
-[**Download SleepyRAM.exe for Windows x64**](https://github.com/ZeroFoundryAI/SleepyRAM/releases/latest/download/SleepyRAM.exe) · [**Full source and scripts**](https://github.com/ZeroFoundryAI/SleepyRAM/releases/download/v0.1.1/SleepyRAM-full-source.zip) · [Release notes and checksums](https://github.com/ZeroFoundryAI/SleepyRAM/releases/latest)
+[**Download SleepyRAM.exe for Windows x64**](https://github.com/ZeroFoundryAI/SleepyRAM/releases/latest/download/SleepyRAM.exe) · [**Full source and scripts**](https://github.com/ZeroFoundryAI/SleepyRAM/releases/download/v0.1.2/SleepyRAM-full-source.zip) · [Release notes and checksums](https://github.com/ZeroFoundryAI/SleepyRAM/releases/latest)
 
-In a test with eight local file servers, keeping one busy and letting seven sleep saved **502.54 MiB**. When we called all seven again, the last reply took **1.84 seconds**. If you use every server constantly, you may be better off leaving them running.
+We started **54 Node.js MCP file servers** on one Windows PC. One kept reading code. SleepyRAM let the other 53 sleep. Median private memory for those process trees fell from **4,077.02 MiB to 247.26 MiB**, including the gateways. That’s **93.9%** less, a difference of **3.74 GiB** in this workload. Getting all 53 back took **7.89 seconds** with six reads in flight at a time.
 
 [First connection](#try-it-with-one-tool) · [Results](#how-much-memory-does-it-save) · [Auto and game focus](#automatic-regulation) · [Ask your agent](#ask-your-agent-with-sleepyram) · [Job queue](#try-a-queue) · [Worker pool](#interchangeable-workers) · [Restore](#undo-a-connection) · [Build and test](#verify)
 
-New in v0.1.1 · [ask your current agent with `/sleepyram`](#ask-your-agent-with-sleepyram). You can use the read-only MCP connection or copy a snapshot into any chat.
+Available since v0.1.1 · [ask your current agent with `/sleepyram`](#ask-your-agent-with-sleepyram). You can use the read-only MCP connection or copy a snapshot into any chat.
+
+## What changed in v0.1.2
+
+- A tool that selects an older supported MCP version can now sleep after the handshake. If the selected version or capabilities change on wake, the gateway blocks waiting calls before delivery.
+- The local controller returns control to scripts that capture output. A clean shutdown continues to show **Offline** after the heartbeat ages.
+- Python gateway migration preserves stateful flags, project scopes, idle timers and tool arguments. You can preview a whole profile with `SleepyRAM.exe migrate --agent claude-code --all`. Review the scan before adding `--yes`. Existing connections keep their current processes until the agent reconnects.
+- A stateful tool can list a compatible cached catalog before first use. After it starts, the worker stays connected for the session.
 
 ## Where’s the code?
 
@@ -20,7 +27,7 @@ New in v0.1.1 · [ask your current agent with `/sleepyram`](#ask-your-agent-with
 | Read the Rust app | [Source folder](desktop/src/), [entry point](desktop/src/main.rs), [desktop and widget](desktop/src/desktop.rs), [controls](desktop/src/controls.rs) |
 | Inspect the MCP implementation | [Gateway](desktop/src/gateway.rs), [worker pool](desktop/src/gateway/pool.rs), [capacity server](desktop/src/agent.rs) |
 | Run the tests or try a worker | [Rust tests](desktop/tests/), [example](desktop/examples/text_worker.rs), [Windows workflow](.github/workflows/windows.yml) |
-| Repeat the eight-server workload | [Setup and scripts](scripts/), [benchmark](scripts/benchmark_files.py), [raw results](docs/files-v0.1.1.json) |
+| Repeat the 54- and eight-server tests | [Setup and scripts](scripts/), [benchmark](scripts/benchmark_files.py), [54 servers](docs/files-54-v0.1.2.json), [eight servers](docs/files-v0.1.2.json) |
 | Use the earlier Python edition | [Python guide](PYTHON.md), [engine](pcguvnah/), [gateway](pcguvnah/sleepy/), [CLI](sleepyram/), [tests](tests/) |
 
 The [original Python guide](PYTHON.md) is still here, including the launcher, game controls and Blender instructions. The full ZIP includes the portable file benchmark. Choose `SleepyRAM-source.zip` if you only want to build the Windows app. GitHub’s automatic tag archives contain the original tagged tree.
@@ -69,20 +76,20 @@ If you’re about to make several calls, select **15 min** on an eligible runnin
 
 ## How much memory does it save?
 
-We ran eight independent read-only MCP filesystem servers on Windows x64. Each served a different Rust package. In each run we read from all eight, sent another 1,000 reads to one server, then called the other seven together.
+### One server reading, the rest idle
 
-| Median across five paired runs | Direct | With SleepyRAM |
-|---|---:|---:|
-| Private memory just after all eight handled 128 reads | 875.07 MiB | 889.25 MiB |
-| Private memory with one reading and seven idle | 672.87 MiB | 170.34 MiB |
-| Time for the 128 reads | 170 ms | 151 ms |
-| Time until all seven returning servers replied | 9.5 ms | 1,836 ms |
+We started **54 Node.js MCP file servers** on one Windows PC. One kept reading code. SleepyRAM let the other 53 sleep. Median private memory for those process trees fell from **4,077.02 MiB to 247.26 MiB**, including the gateways. That’s **93.9%** less, a difference of **3.74 GiB** in this workload. Getting all 53 back took **7.89 seconds** with six reads in flight at a time.
 
-With one active server, the managed processes used **74.7% less private memory**. With all eight active, the gateways added **14.19 MiB**. The quickest way to decide whether that trade makes sense for you is to watch how long your busiest tools spend idle.
+| Server instances | Direct | SleepyRAM | Reduction | All idle servers reply, already running | All reply after sleep |
+|---|---:|---:|---:|---:|---:|
+| 54 | 4,077.02 MiB | 247.26 MiB | 93.9% | 32.8 ms | 7.89 s |
+| 8 | 673.18 MiB | 170.52 MiB | 74.7% | 5.0 ms | 0.74 s |
 
-The harness checked every reply against the source files. All **11,430 reads** matched across ten runs, including repeated reads. We shortened the idle timer to five seconds. The memory figures cover server process trees, including gateways, and exclude the dashboard, test driver and unrelated programs.
+The 54-server test ran three pairs with a 20-second idle timer and up to six concurrent requests. The eight-server test ran five pairs with a five-second timer and requested all seven returning servers together. The default idle timer is ten minutes. Each instance ran the same read-only MCP filesystem package. The tests used eight source trees, with the larger test cycling through them.
 
-[See the sampling method](BENCHMARK.md) · [Compare v0.1.0 and v0.1.1](BENCHMARK.md#side-by-side-release-check) · [Inspect all five pairs](docs/files-v0.1.1.json) · [Repeat the test](scripts/README.md)
+All **20,826 reads** in the larger test and **11,430 reads** in the smaller one matched the source files. With all 54 loaded, private memory went from 5,901.36 to 5,248.04 MiB. With all eight loaded it went from 874.20 to 889.49 MiB. The gateways add overhead while everything is active. The measurements exclude the dashboard, driver and unrelated programs. They describe one PC and two workloads. They do not set a server limit or predict savings for every tool.
+
+[Method and older results](BENCHMARK.md) · [Verify the gateway changes](docs/live-gateway-checks.md) · [Repeat both tests](scripts/README.md)
 
 The dashboard reports resident working set for managed child processes. The table measures private memory across process trees. Those counters cover different things. **Test results** in the app replays the [earlier Python comparison](docs/python-benchmark.md) with synthetic tools.
 
@@ -247,13 +254,13 @@ In a separate v0.1.0 synthetic test of compute, compression and disk work, three
 
 ## Verify
 
-To check a download, use PowerShell in the folder containing the file. Compare the result with the hash on the [matching release](https://github.com/ZeroFoundryAI/SleepyRAM/releases/tag/v0.1.1).
+To check a download, use PowerShell in the folder containing the file. Compare the result with the hash on the [matching release](https://github.com/ZeroFoundryAI/SleepyRAM/releases/tag/v0.1.2).
 
 ```powershell
 Get-FileHash .\SleepyRAM.exe -Algorithm SHA256
 ```
 
-The v0.1.1 executable used for the file-server test has SHA-256 `29d9bb97929a0dbfd8006f07be83840f72907cbec897552b23363131ba04cde1`.
+The v0.1.2 executable used for both file-server tests has SHA-256 `f219912bcd7f0fa22784fab42adf3144219e719675e7e7fc1dce1cf7114b7cb8`.
 
 To build on Windows x64, install stable Rust for the MSVC target, Visual Studio C++ build tools and the Windows SDK. Run [Build Desktop.cmd](Build%20Desktop.cmd) in the project root. The first build fetches locked dependencies. The resulting EXE sits beside [Launch.cmd](Launch.cmd).
 
