@@ -4,9 +4,20 @@
 
 Your coding agent can keep a file server running long after you finish reading a file. SleepyRAM lets that server sleep. When your agent asks for another file, SleepyRAM starts it again.
 
-[**Download SleepyRAM.exe for Windows x64**](https://github.com/ZeroFoundryAI/SleepyRAM/releases/latest/download/SleepyRAM.exe) · [Release notes and checksums](https://github.com/ZeroFoundryAI/SleepyRAM/releases/latest) · [Build from source](desktop/README.md#build-from-source)
+[**Download SleepyRAM.exe for Windows x64**](https://github.com/ZeroFoundryAI/SleepyRAM/releases/latest/download/SleepyRAM.exe) · [Release notes and checksums](https://github.com/ZeroFoundryAI/SleepyRAM/releases/latest) · [**Full source and scripts**](https://github.com/ZeroFoundryAI/SleepyRAM/releases/download/v0.1.0/SleepyRAM-full-source.zip)
 
 One unsigned Windows executable runs the dashboard, widget, gateway and local controls. You don’t need Python or Rust to run SleepyRAM. Your own tools still need whatever normally runs them.
+
+## Where’s the code?
+
+| If you want to… | Start here |
+|---|---|
+| Build or launch SleepyRAM | [Build instructions](desktop/README.md#build-from-source), [Build Desktop.cmd](Build%20Desktop.cmd), [Launch.cmd](Launch.cmd) |
+| Read the Rust app | [Source folder](desktop/src/), [entry point](desktop/src/main.rs), [desktop and widget](desktop/src/desktop.rs), [controls](desktop/src/controls.rs) |
+| Inspect the MCP implementation | [Gateway](desktop/src/gateway.rs), [worker pool](desktop/src/gateway/pool.rs), [capacity server](desktop/src/agent.rs) |
+| Run the tests or try a worker | [Rust tests](desktop/tests/), [example](desktop/examples/text_worker.rs), [Windows workflow](.github/workflows/windows.yml) |
+| Repeat the eight-server workload | [Setup and scripts](scripts/), [benchmark](scripts/benchmark_files.py), [raw results](docs/files-results.json) |
+| Use the earlier Python edition | [Python guide](PYTHON.md), [engine](pcguvnah/), [gateway](pcguvnah/sleepy/), [CLI](sleepyram/), [tests](tests/) |
 
 ## Try it with one tool
 

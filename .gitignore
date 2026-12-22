@@ -59,3 +59,8 @@
 !/docs/files-results.json
 !/PYTHON.md
 !/docs/python-benchmark.md
+!/scripts/
+!/scripts/README.md
+!/scripts/benchmark_files.py
+!/scripts/package.json
+!/scripts/package-lock.json

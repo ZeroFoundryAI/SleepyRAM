@@ -19,7 +19,7 @@ The difference between the one-active medians was 503.54 MiB (74.6%). This is wh
 - We used a five-second idle timeout for the test. The app defaults to 600 seconds. We called all seven inactive servers together and timed the last response. All eight servers were running again.
 - The client checked every reply against the source file. All 11,430 reads matched across ten runs. Each run had 1,143 reads, including 1,000 in the one-active phase. The count includes repeated reads. The sample excludes the dashboard, the test driver and unrelated PC processes. Background activity may affect timings.
 
-[Full result rows, package names and input fingerprint](docs/files-results.json)
+[Run this workload](scripts/README.md) · [Full result rows, package names and input fingerprint](docs/files-results.json)
 
 ## Optional worker pool
 
