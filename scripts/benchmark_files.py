@@ -9,6 +9,7 @@ if sys.platform != "win32" or not __debug__:
     raise SystemExit("Run on Windows with Python assertions enabled.")
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--exe", type=Path, required=True, help="SleepyRAM.exe to run")
+parser.add_argument("--compare-exe", type=Path, help="Compare this earlier managed EXE with --exe instead of direct mode")
 parser.add_argument("--out", type=Path, required=True, help="New JSON result file")
 parser.add_argument("--pairs", type=int, default=5, choices=range(1, 21))
 parser.add_argument(
@@ -197,8 +198,25 @@ def run(pair, managed):
             start = time.perf_counter()
             batch(cc[1:], 0)
             wake = time.perf_counter() - start
-            assert sample()["servers"] == 8
+            # At this point only liveness matters. Querying private bytes
+            # can race an idle process exiting after its last reply.
+            after = 0
+            for client in clients:
+                for child in psutil.Process(client.p.pid).children(recursive=True):
+                    known.add(child)
+                    try:
+                        if child.name().lower() == "node.exe" and child.is_running():
+                            after += 1
+                    except psutil.NoSuchProcess:
+                        continue
+                if not managed:
+                    after += int(client.p.poll() is None)
+            # A slow parallel wake can outlast the first server's idle timer.
+            # Keep the original eight-live check for direct vs managed trials.
+            if not options.compare_exe:
+                assert after == 8
             return dict(
+                servers_after_wake=after,
                 pair=pair,
                 managed=managed,
                 all_active=awake,
@@ -228,11 +246,21 @@ record = dict(
     source_files=sum(map(len, roots)),
     rows=[],
 )
+candidate = exe
+if options.compare_exe:
+    baseline = options.compare_exe.resolve(strict=True)
+    record["baseline_sha256"] = sha(baseline.read_bytes())
+
 for i in range(1, options.pairs + 1):
-    for managed in [False, True] if i % 2 else [True, False]:
+    for use_candidate in [False, True] if i % 2 else [True, False]:
         clients = []
         known = set()
+        if options.compare_exe:
+            exe = candidate if use_candidate else baseline
+        managed = use_candidate or options.compare_exe is not None
         row = run(i, managed)
+        if options.compare_exe:
+            row["build"] = "candidate" if use_candidate else "baseline"
         record["rows"].append(row)
         with target.open(
             "x" if len(record["rows"]) == 1 else "w", encoding="utf8"
@@ -240,7 +268,7 @@ for i in range(1, options.pairs + 1):
             json.dump(record, out, indent=2)
         print(
             i,
-            managed,
+            row.get("build", managed),
             row["all_active"],
             row["median_mib"],
             row["seven_wake_s"],

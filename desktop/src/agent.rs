@@ -1,5 +1,5 @@
 //! Local MCP control plane. Claims last up to five minutes and belong to this session.
-use crate::{controls, host, runtime::*, state};
+use crate::{advice, controls, host, runtime::*, state};
 use serde_json::{json, Value as V};
 use std::{
     collections::HashSet,
@@ -9,7 +9,10 @@ use std::{
     thread,
     time::Duration,
 };
-fn schema() -> V {
+fn schema(advice_only: bool) -> V {
+    if advice_only {
+        return json!({"tools":[advice::tool_schema()]});
+    }
     let mut tools = vec![];
     let mut add = |name: &str, desc: &str, props: V, required: &[&str]| {
         tools.push(json!({"name":name,"description":desc,"inputSchema":{"type":"object","properties":props,"required":required,"additionalProperties":false}}))
@@ -60,6 +63,7 @@ fn schema() -> V {
         json!({"server":s,"seconds":n}),
         &["server"],
     );
+    tools.push(advice::tool_schema());
     json!({"tools":tools})
 }
 fn board() -> Result<PathBuf> {
@@ -89,16 +93,27 @@ pub fn claims() -> Vec<V> {
         })
         .collect()
 }
-pub fn capacity() -> V {
+pub fn totals() -> V {
     let mut cpu = controls::Cpu::default();
     cpu.sample();
     thread::sleep(Duration::from_millis(200));
     let util = cpu.sample();
     let (free, total) = available();
     let gpu = host::card();
+    json!({"cpu":util,"free":free,"total":total,"gpu":gpu,"slots":slots()})
+}
+pub fn capacity() -> V {
+    let mut v = totals();
     let snap = state::snapshot();
     let own = host::family();
-    json!({"cpu":util,"free":free,"total":total,"gpu":gpu,"slots":slots(),"leases":claims().len(),"your_vram_mib":host::vram(&own),"controller":if snap["health"]=="Online"{controls::mode()}else{"off".into()}})
+    v["leases"] = json!(claims().len());
+    v["your_vram_mib"] = host::vram(&own);
+    v["controller"] = if snap["health"] == "Online" {
+        json!(controls::mode())
+    } else {
+        json!("off")
+    };
+    v
 }
 fn slots() -> u64 {
     thread::available_parallelism().map_or(1, |n| n.get() as u64)
@@ -117,10 +132,14 @@ fn permit_unload() -> Result<V> {
 }
 #[derive(Default)]
 struct Session {
+    advice_only: bool,
     leases: HashSet<String>,
 }
 impl Drop for Session {
     fn drop(&mut self) {
+        if self.leases.is_empty() {
+            return;
+        }
         if let Ok(dir) = board() {
             for key in &self.leases {
                 let _ = fs::remove_file(dir.join(format!("{key}.json")));
@@ -278,12 +297,25 @@ impl Session {
         let p = &v["params"];
         let result = match v["method"].as_str()? {
             "initialize" => {
-                json!({"protocolVersion":match p["protocolVersion"].as_str(){Some(s@("2024-11-05"|"2025-03-26"|"2025-06-18"|"2025-11-25"))=>s,_=>"2025-11-25"},"capabilities":{"tools":{}},"serverInfo":{"name":"SleepyRAM","version":env!("CARGO_PKG_VERSION")}})
+                json!({"protocolVersion":match p["protocolVersion"].as_str(){Some(s@("2024-11-05"|"2025-03-26"|"2025-06-18"|"2025-11-25"))=>s,_=>"2025-11-25"},"capabilities":{"tools":{},"prompts":{}},"serverInfo":{"name":"SleepyRAM","version":env!("CARGO_PKG_VERSION")}})
             }
-            "tools/list" => schema(),
+            "tools/list" => schema(self.advice_only),
+            "prompts/list" => advice::prompt_list(),
+            "prompts/get" => match advice::get(p) {
+                Ok(result) => result,
+                Err(message) => {
+                    return Some(
+                        json!({"jsonrpc":"2.0","id":id,"error":{"code":-32602,"message":message}}),
+                    )
+                }
+            },
             "ping" => json!({}),
             "tools/call" => {
-                let res = self.tool(p["name"].as_str().unwrap_or(""), &p["arguments"]);
+                let res = match p["name"].as_str() {
+                    Some("sleepyram") => advice::tool(p.get("arguments")),
+                    _ if self.advice_only => Err("This connection only supports sleepyram".into()),
+                    name => self.tool(name.unwrap_or(""), &p["arguments"]),
+                };
                 let error = res.is_err();
                 let data = res.unwrap_or_else(|e| json!({"error":e}));
                 let structured = if data.is_object() {
@@ -302,8 +334,11 @@ impl Session {
         Some(json!({"jsonrpc":"2.0","id":id,"result":result}))
     }
 }
-pub fn serve() -> Result<V> {
-    let mut s = Session::default();
+pub fn serve(advice_only: bool) -> Result<V> {
+    let mut s = Session {
+        advice_only,
+        leases: HashSet::new(),
+    };
     for line in io::stdin().lock().lines() {
         let line = line.map_err(|_| "Input failed")?;
         let reply = if let Ok(req) = serde_json::from_str(&line) {
@@ -324,9 +359,67 @@ pub fn serve() -> Result<V> {
 mod tests {
     use super::*;
     #[test]
+    fn prompt_and_tool_are_discoverable_in_both_modes() {
+        for advice_only in [true, false] {
+            let mut session = Session {
+                advice_only,
+                leases: HashSet::new(),
+            };
+            let mut send = |method, params| {
+                session
+                    .answer(&json!({"jsonrpc":"2.0","id":"probe","method":method,"params":params}))
+                    .unwrap()
+            };
+            let init = send("initialize", json!({"protocolVersion":"2025-06-18"}));
+            assert_eq!(init["result"]["protocolVersion"], "2025-06-18");
+            assert!(init["result"]["capabilities"]["prompts"].is_object());
+            assert_eq!(
+                send("prompts/list", json!({}))["result"]["prompts"][0]["name"],
+                "sleepyram"
+            );
+            let tools = send("tools/list", json!({}));
+            assert!(tools["result"]["tools"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|t| t["name"] == "sleepyram"));
+            for bad in [
+                json!({"name":"unknown"}),
+                json!({"name":"sleepyram","arguments":{"threads":3}}),
+                json!({"name":"sleepyram","arguments":{"path":"fake-private-input"}}),
+            ] {
+                let r = send("prompts/get", bad);
+                assert_eq!(r["error"]["code"], -32602);
+                assert!(!r.to_string().contains("fake-private-input"));
+            }
+        }
+    }
+    #[test]
+    fn restricted_connection_denies_even_direct_tool_calls() {
+        let mut s = Session {
+            advice_only: true,
+            leases: HashSet::new(),
+        };
+        for t in schema(false)["tools"].as_array().unwrap() {
+            if t["name"] == "sleepyram" {
+                continue;
+            }
+            let req =
+                json!({"id":4,"method":"tools/call","params":{"name":t["name"],"arguments":{}}});
+            let reply = s.answer(&req).unwrap();
+            assert_eq!(reply["result"]["isError"], true);
+            assert_eq!(
+                reply["result"]["structuredContent"]["error"],
+                "This connection only supports sleepyram"
+            );
+        }
+        assert!(s.leases.is_empty());
+    }
+    #[test]
     fn protocol() {
         let mut s = Session::default();
-        assert_eq!(schema()["tools"].as_array().unwrap().len(), 8);
+        assert_eq!(schema(false)["tools"].as_array().unwrap().len(), 9);
+        assert_eq!(schema(true)["tools"].as_array().unwrap().len(), 1);
         assert!(s
             .answer(&json!({"method":"notifications/initialized"}))
             .is_none());

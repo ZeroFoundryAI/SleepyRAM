@@ -1,6 +1,6 @@
 //! Native immediate-mode desktop. No browser, IPC bridge or script runtime.
 use crate::runtime::Result;
-use crate::{advisor, agent, compare, controls, host, queue, runtime::*, state};
+use crate::{advice, agent, compare, controls, host, queue, runtime::*, state};
 #[path = "software.rs"]
 mod software;
 use egui::{self as e, *};
@@ -295,16 +295,7 @@ impl App {
                 "inspect" => Ok(
                     json!({"processes":host::inspect(),"metrics":agent::capacity(),"io":crate::sensors::rates()}),
                 ),
-                "advisor" => {
-                    let x = agent::capacity();
-                    advisor::ask(
-                        x["cpu"].as_u64().unwrap_or(0),
-                        x["free"].as_u64().unwrap_or(0),
-                        2,
-                        1024,
-                        0,
-                    )
-                }
+                "advisor" => advice::tool(None),
                 "compare" => compare::pairs(5),
                 "unload" => Ok(host::unload()),
                 a if a.starts_with("audit:") => Ok(host::audit(std::path::Path::new(&a[6..]))),
@@ -1410,8 +1401,13 @@ impl App {
                         self.run(&format!("audit:{}", path.display()), &ctx)
                     }
                 }
-                if ui.add_enabled(ready, Button::new("Ask Codex")).clicked() {
-                    self.confirm = Some(json!({"op":"advisor"}));
+                if ui
+                    .add_enabled(ready, Button::new("/sleepyram"))
+                    .on_hover_text("Prepare a resource check for your agent. Nothing is sent.")
+                    .clicked()
+                {
+                    self.answer = V::Null;
+                    self.run("advisor", &ctx);
                 }
                 if ui.add_enabled(ready, Button::new("Free VRAM")).clicked() {
                     self.confirm = Some(json!({"op":"unload"}));
@@ -1431,9 +1427,14 @@ impl App {
                             r["bounded"]["seconds"].as_f64().unwrap()
                         ));
                     }
-                } else if self.answer["why"].is_string() {
-                    ui.label(self.answer["why"].as_str().unwrap());
-                    ui.label(self.answer["next_measurement"].as_str().unwrap_or(""));
+                } else if let Some(prompt) = self.answer["prompt"].as_str() {
+                    label(ui, "Ask your agent");
+                    ui.label("Choose /sleepyram in a connected agent for a fresh check, or copy this snapshot into any chat. Nothing is sent automatically.");
+                    if ui.button("Copy for agent").clicked() {
+                        ctx.copy_text(prompt.to_owned());
+                        self.message = "Copied. Paste the request into your agent.".into();
+                    }
+                    ui.add(e::Label::new(prompt).wrap().selectable(true));
                 } else {
                     ui.label(format!(
                         "Unload requests   {}     Free before   {} MiB     After   {} MiB",
@@ -1506,7 +1507,7 @@ impl App {
             let op = v["op"].as_str().unwrap_or("");
             let msg=match op{
  "unload"=>"Request model unload from Ollama and ComfyUI on this PC? This may interrupt local work.".to_string(),
- "advisor"|"auto:codex"=>format!("{} uses the signed-in Codex CLI. It sends CPU, RAM, GPU and job estimates for advice. Usage limits apply. No process names or file paths are included.",if op=="advisor"{"One request"}else{"Automatic advice during sustained pressure"}),
+ "auto:codex"=>"Automatic advice during sustained pressure uses the signed-in Codex CLI. It sends CPU, RAM, GPU and job estimates. Usage limits apply. No process names or file paths are included.".to_string(),
  _=>format!("{} {} in {}? Close the agent first. SleepyRAM backs up local settings before writing. Restart the agent after the change.",if v["mode"]=="managed"{"Restore the direct launch for"}else{"Connect"},v["server"].as_str().unwrap_or(""),v["agent"].as_str().unwrap_or(""))
  };
             e::Modal::new(Id::new("Confirm")).show(ctx, |ui| {
@@ -1731,7 +1732,8 @@ fn offline(args: &[String], compact: bool, widget: bool, mut size: Vec2) -> Resu
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn click(app: &mut App, ctx: &Context, x: f32, y: f32) {
+    fn click(app: &mut App, ctx: &Context, x: f32, y: f32) -> Vec<OutputCommand> {
+        let mut commands = Vec::new();
         let pos = pos2(x, y);
         for state in [None, Some(true), Some(false)] {
             let mut input = RawInput {
@@ -1747,8 +1749,58 @@ mod tests {
                     modifiers: Modifiers::NONE,
                 })
             }
-            let _ = ctx.run(input, |ctx| app.paint(ctx));
+            commands.extend(
+                ctx.run(input, |ctx| app.paint(ctx))
+                    .platform_output
+                    .commands,
+            );
         }
+        commands
+    }
+    #[test]
+    fn advice_requires_a_separate_copy_click() {
+        // No OS clipboard or live controller in this headless context.
+        let ctx = Context::default();
+        let mut app = App::new(&ctx, true, false, false);
+        app.tab = 4;
+        app.demo = false;
+        let button = |app: &mut App, label: &str| {
+            let input = RawInput {
+                screen_rect: Some(rect(0., 0., 840., 665.)),
+                ..Default::default()
+            };
+            let out = ctx.run(input, |ctx| app.paint(ctx));
+            assert!(!out
+                .platform_output
+                .commands
+                .iter()
+                .any(|c| matches!(c, OutputCommand::CopyText(_))));
+            out.shapes
+                .iter()
+                .find_map(|item| match &item.shape {
+                    Shape::Text(t) if t.galley.text() == label => {
+                        Some(t.visual_bounding_rect().center())
+                    }
+                    _ => None,
+                })
+                .expect(label)
+        };
+        let pos = button(&mut app, "/sleepyram");
+        let actions = click(&mut app, &ctx, pos.x, pos.y);
+        assert!(!actions
+            .iter()
+            .any(|c| matches!(c, OutputCommand::CopyText(_))));
+        let start = Instant::now();
+        while app.busy && start.elapsed() < Duration::from_secs(10) {
+            thread::sleep(Duration::from_millis(20));
+            app.poll();
+        }
+        let expected = app.answer["prompt"].as_str().unwrap().to_owned();
+        let pos = button(&mut app, "Copy for agent");
+        let commands = click(&mut app, &ctx, pos.x, pos.y);
+        assert!(commands
+            .iter()
+            .any(|c| matches!(c, OutputCommand::CopyText(text) if text == &expected)));
     }
     #[test]
     fn navigation() {

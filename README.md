@@ -2,11 +2,15 @@
 
 # SleepyRAM
 
-Your coding agent can keep a file server running long after you finish reading a file. SleepyRAM lets that server sleep. When your agent asks for another file, SleepyRAM starts it again.
+You ask your coding agent to read one file. An hour later, the file server is still sitting in memory. SleepyRAM lets that server shut down between requests and starts it again the next time you need it.
 
-[**Download SleepyRAM.exe for Windows x64**](https://github.com/ZeroFoundryAI/SleepyRAM/releases/latest/download/SleepyRAM.exe) · [Release notes and checksums](https://github.com/ZeroFoundryAI/SleepyRAM/releases/latest) · [**Full source and scripts**](https://github.com/ZeroFoundryAI/SleepyRAM/releases/download/v0.1.0/SleepyRAM-full-source.zip)
+[**Download SleepyRAM.exe for Windows x64**](https://github.com/ZeroFoundryAI/SleepyRAM/releases/latest/download/SleepyRAM.exe) · [**Full source and scripts**](https://github.com/ZeroFoundryAI/SleepyRAM/releases/download/v0.1.1/SleepyRAM-full-source.zip) · [Release notes and checksums](https://github.com/ZeroFoundryAI/SleepyRAM/releases/latest)
 
-One unsigned Windows executable runs the dashboard, widget, gateway and local controls. You don’t need Python or Rust to run SleepyRAM. Your own tools still need whatever normally runs them.
+In a test with eight local file servers, keeping one busy and letting seven sleep saved **502.54 MiB**. When we called all seven again, the last reply took **1.84 seconds**. If you use every server constantly, you may be better off leaving them running.
+
+[First connection](#try-it-with-one-tool) · [Results](#how-much-memory-does-it-save) · [Auto and game focus](#automatic-regulation) · [Ask your agent](#ask-your-agent-with-sleepyram) · [Job queue](#try-a-queue) · [Worker pool](#interchangeable-workers) · [Restore](#undo-a-connection) · [Build and test](#verify)
+
+New in v0.1.1 · [ask your current agent with `/sleepyram`](#ask-your-agent-with-sleepyram). You can use the read-only MCP connection or copy a snapshot into any chat.
 
 ## Where’s the code?
 
@@ -16,38 +20,261 @@ One unsigned Windows executable runs the dashboard, widget, gateway and local co
 | Read the Rust app | [Source folder](desktop/src/), [entry point](desktop/src/main.rs), [desktop and widget](desktop/src/desktop.rs), [controls](desktop/src/controls.rs) |
 | Inspect the MCP implementation | [Gateway](desktop/src/gateway.rs), [worker pool](desktop/src/gateway/pool.rs), [capacity server](desktop/src/agent.rs) |
 | Run the tests or try a worker | [Rust tests](desktop/tests/), [example](desktop/examples/text_worker.rs), [Windows workflow](.github/workflows/windows.yml) |
-| Repeat the eight-server workload | [Setup and scripts](scripts/), [benchmark](scripts/benchmark_files.py), [raw results](docs/files-results.json) |
+| Repeat the eight-server workload | [Setup and scripts](scripts/), [benchmark](scripts/benchmark_files.py), [raw results](docs/files-v0.1.1.json) |
 | Use the earlier Python edition | [Python guide](PYTHON.md), [engine](pcguvnah/), [gateway](pcguvnah/sleepy/), [CLI](sleepyram/), [tests](tests/) |
+
+The [original Python guide](PYTHON.md) is still here, including the launcher, game controls and Blender instructions. The full ZIP includes the portable file benchmark. Choose `SleepyRAM-source.zip` if you only want to build the Windows app. GitHub’s automatic tag archives contain the original tagged tree.
 
 ## Try it with one tool
 
-1. Open SleepyRAM. Close the agent whose settings you want to change.
-2. Choose **Connect tools**, then **Scan this PC**. Pick a local MCP server you trust to restart, such as a read-only file tool. Leave browser sessions, ongoing jobs and servers that hold state connected directly.
-3. Review the command and idle time. Choose **Connect** or **Upgrade**, then confirm. SleepyRAM backs up the settings and keeps a copy of itself in local app data.
-4. Reopen your agent and ask it to read a file. Watch the server in **Activity**. Once it goes idle, ask for another file.
+The unsigned Windows executable includes the Rust dashboard, widget, gateway and local controller. You can run it without installing Python, Rust or Node. Keep the runtimes your own tools use.
 
-The default idle time is ten minutes. You can hold a server awake for 15 minutes. To undo a connection, close the agent, scan again and choose **Restore** for that server.
+SleepyRAM works with local Model Context Protocol (MCP) servers that your agent starts as child processes and talks to over standard input and output. Start with a tool that can restart without losing anything, such as a read-only filesystem server.
+
+1. Ask your agent to read a small file you already have permission to read. Check the answer so you have a baseline. Close the agent.
+2. Open **SleepyRAM.exe → Connect tools → Scan this PC**. The scan reads known configuration files. It doesn’t start the listed servers.
+3. Find that one server. Check the executable, arguments and selected agent. Choose **1 min** for a quick test. You can also choose 5, 10 or 30 minutes. The default is 10.
+4. Choose **Connect**, or **Upgrade** for a recognized older launcher. Confirm the change. SleepyRAM backs up the settings file and points that entry at a stable local copy of the app.
+5. Reopen the agent. Ask it to read the same file through that tool. In **Activity**, watch the server finish its work and go idle.
+6. Leave the agent open. Once the server sleeps, ask for a different line from another file. Check that the agent actually calls the tool, returns the right text and wakes only that server.
+
+If the agent answers from its own conversation history, you haven’t tested a wake. Ask for a fresh tool call and check the activity row.
+
+The [client definitions](desktop/src/agents.json) include Claude Code, Claude Desktop, Codex, Cursor, VS Code, GitHub Copilot CLI, Gemini CLI, Cline, Zed and others. Support depends on the configuration format. Some entries require manual setup. A scan can only find tools you’ve already configured in a supported location.
+
+### Which connections should stay direct?
+
+| What the tool needs | How to connect it |
+|---|---|
+| A fresh process can do the next request using its arguments and configuration | Try the ordinary gateway. Each server keeps its own launch command. |
+| A browser tab, signed-in session, transaction, subscription or unfinished background task | Keep the direct connection. Restarting could lose work. |
+| A remote HTTP endpoint | Leave it with your client. There’s no local server process here to put to sleep. |
+| Concurrent, independent calls to identical copies of a custom program | Check the [worker contract](desktop/README.md#worker-contract) before considering a pool. |
+
+## How the sleeping works
+
+The agent talks to a small gateway. The gateway starts the real server when needed. When that server goes to sleep, its process exits. Anything it held only in memory goes with it.
+
+| What you do | What happens |
+|---|---|
+| Connect for the first time | The gateway learns the server’s handshake and tool catalog. It may have to start the server for discovery. |
+| Reopen a compatible session | The gateway can answer discovery from the saved catalog while the server sleeps. |
+| Call a tool | The gateway starts that server if necessary, forwards the request and returns the result. Subsequent calls can reuse the running process. |
+| Finish working | The server stays warm for the idle interval. The gateway remains available after the server exits. |
+| Use a session that needs a live connection | The gateway keeps the server connected. Some handshakes and subscriptions prevent sleeping. |
+
+**Activity** lets you tell the difference. *Working* means a request is in progress. *Idle* means the server is still in memory. *Connected* means the session needs to stay live. A sleeping server can still appear in your agent’s tool list.
+
+If you’re about to make several calls, select **15 min** on an eligible running server. Wait for the gateway to acknowledge the hold. Choose **Release** to end it early. **Nap idle servers** skips busy, held and continuously connected servers, along with anything used in the last minute.
 
 ## How much memory does it save?
 
-We ran eight real MCP filesystem servers on Windows. All eight read source code, then one handled 1,000 more reads while the other seven had no work.
+We ran eight independent read-only MCP filesystem servers on Windows x64. Each served a different Rust package. In each run we read from all eight, sent another 1,000 reads to one server, then called the other seven together.
 
-| Median private memory | Direct | With SleepyRAM |
+| Median across five paired runs | Direct | With SleepyRAM |
 |---|---:|---:|
-| All eight working, sampled after a burst | 874.27 MiB | 888.22 MiB |
-| One reading, seven idle | 674.78 MiB | 171.24 MiB |
+| Private memory just after all eight handled 128 reads | 875.07 MiB | 889.25 MiB |
+| Private memory with one reading and seven idle | 672.87 MiB | 170.34 MiB |
+| Time for the 128 reads | 170 ms | 151 ms |
+| Time until all seven returning servers replied | 9.5 ms | 1,836 ms |
 
-That’s **74.6% less memory during the one-server workload**. Keeping all eight busy cost about 14 MiB extra. When we called the other seven together again, their replies took 1.09 seconds with SleepyRAM and about 6 ms when already running.
+With one active server, the managed processes used **74.7% less private memory**. With all eight active, the gateways added **14.19 MiB**. The quickest way to decide whether that trade makes sense for you is to watch how long your busiest tools spend idle.
 
-These are the server process trees, including gateways. We shortened the idle timer to five seconds. [Read the five paired trials and the tradeoffs](BENCHMARK.md).
+The harness checked every reply against the source files. All **11,430 reads** matched across ten runs, including repeated reads. We shortened the idle timer to five seconds. The memory figures cover server process trees, including gateways, and exclude the dashboard, test driver and unrelated programs.
 
-## What you can do
+[See the sampling method](BENCHMARK.md) · [Compare v0.1.0 and v0.1.1](BENCHMARK.md#side-by-side-release-check) · [Inspect all five pairs](docs/files-v0.1.1.json) · [Repeat the test](scripts/README.md)
 
-- Check what’s working, idle or asleep in the full dashboard. Switch to the compact 2 × 2 view or pin a separate 2 × 2 widget.
-- Choose **Local Auto** to respond to memory pressure. The app shows the saved setting and the live controller heartbeat separately. Auto starts off.
-- Run a reviewed local job queue or use the built-in MCP server for capacity checks and short resource reservations.
-- For a custom server with independent, interchangeable workers, try the [optional worker pool](desktop/README.md#opt-in-pool-for-interchangeable-workers). It requires explicit setup. Ordinary connections use the standard gateway.
+The dashboard reports resident working set for managed child processes. The table measures private memory across process trees. Those counters cover different things. **Test results** in the app replays the [earlier Python comparison](docs/python-benchmark.md) with synthetic tools.
 
-See [controls and setup](desktop/README.md), [local data and privacy](PRIVACY.md) or the [earlier Python edition](PYTHON.md). The Windows app’s built-in test replay is labeled with the older Python measurements. The figures above come from this Windows release.
+## The Guvnah engine
 
-GPL-3.0-only · [License](LICENSE)
+The gateway handles sleep and wake on its own. Guvnah adds optional controls for what else is competing for your PC. You can leave Auto off and still use the gateway.
+
+| Where to look | What you can do |
+|---|---|
+| Activity | See which servers are working, check their memory use and hold a server awake. |
+| Controls | Start or stop Auto, review a job plan, choose a focus mode and set the view that opens on double-click. |
+| This PC | Inspect processes, CPU, RAM, disk and network activity, plus available NVIDIA readings. |
+| Compare jobs | Run six repeatable vector jobs and check the outputs. Expect CPU activity during the comparison. |
+| Test results | Replay the recorded comparison without connecting your tools. |
+
+### Desktop widget
+
+Switch to **2 × 2 view** to see sleeping and awake counts, resources and Auto together. Select a count to see which servers it includes. **Widget** opens a separate monitor you can pin while you work. Under **Controls**, choose **Wide**, **2 × 2** or **Widget** for your next launch.
+
+## Automatic regulation
+
+Choose **Start local** in **Controls**. On a fresh installation Auto starts off. The saved setting tells you what you selected. The live heartbeat tells you whether the controller is running. If the heartbeat is missing, start it again.
+
+The controller checks the foreground program about every 40 ms and available memory once a second. It recognizes common games, creative apps and meetings. It can ask Windows to lower the priority of eligible background workers and ask idle servers to sleep early after three low-memory samples.
+
+| Focus control | When to use it |
+|---|---|
+| **Manual** | Lower managed server priority while you work on something else. |
+| **Window** | Select it, then switch to the app within five seconds. The selection applies while that process owns the foreground. |
+| **Game** | Switch to the game within five seconds. Game focus gives the foreground task more memory headroom. |
+| **Clear** | Remove the manual selection and return to automatic detection. |
+| **Stop Auto** | Stop the controller. The connected tools keep their own idle timers. |
+
+### Game
+
+The low-memory threshold rises from 2 GiB available to 4 GiB in game focus. If you switch away from the selected game, the controller reassesses the new foreground window. Windows can decline a priority change.
+
+Frame statistics require a supported Intel PresentMon 3.3 setup. GPU readings depend on driver support. The file-server test above measures memory and response times. It tells you nothing about frame rates in a particular game.
+
+### What changes on the PC
+
+SleepyRAM keeps settings, versioned executables, backups, catalogs and status files under `%LOCALAPPDATA%\SleepyRAM` or an existing legacy `PCGuvnah\sleepy` folder. A backup may contain credentials. Keep it out of bug reports and public repositories.
+
+Auto can keep running after you close the dashboard. Choose **Stop Auto** to end it, or sign out of Windows. SleepyRAM creates no startup task or service. Your connected tools and jobs still have their usual permissions and network access.
+
+### Undo a connection
+
+Close the agent. Open **Connect tools**, scan again and choose **Restore** for the server. Reopen the agent and repeat the original read. Restore puts back the direct command and arguments. Formatting and comments may change, so keep the original backup.
+
+Restore every managed entry before removing local copies of SleepyRAM. Deleting the download alone leaves the agent pointing to its installed gateway.
+
+## Try a queue
+
+Use a queue when you have several local commands to run and want to leave room for the app you’re using. A plan is a JSON array of 1 to 128 jobs, under 256 KiB in total. Each command runs with your Windows permissions. Read every argument before you approve a plan.
+
+Here’s a small test that uses SleepyRAM itself. Open PowerShell in the folder with the EXE. This creates a new `sleepyram-demo.json` without overwriting an existing file, then previews the two jobs.
+
+```powershell
+$exe = (Resolve-Path .\SleepyRAM.exe).Path
+$jobs = @(
+    @{ argv = @($exe, '--help'); threads = 1; ram = 128 }
+    @{ argv = @($exe, 'capacity'); threads = 1; ram = 128; foreground = $true }
+)
+ConvertTo-Json -InputObject $jobs -Depth 4 |
+    Out-File .\sleepyram-demo.json -Encoding utf8 -NoClobber -ErrorAction Stop
+.\SleepyRAM.exe plan .\sleepyram-demo.json | Out-String
+```
+
+The preview should put the capacity check first because it requests foreground priority. To run the plan, go to **Controls → Job queue → Review plan**, select the JSON and check the commands. Choose **Run reviewed jobs**. Keep the window open until the queue finishes. **Stop queue** prevents new launches and lets running programs finish.
+
+| Field | What it does | Default |
+|---|---|---|
+| `argv` | An array of strings. Start with an absolute drive path to an existing local `.exe`, then give each argument its own entry. SleepyRAM launches it without a shell. | Required |
+| `threads` | CPU slots requested. The child also receives thread limits for supported numerical libraries. | 1 |
+| `ram` | Estimated RAM in MiB. | 256 |
+| `vram` | Estimated video memory in MiB. Zero skips GPU checks. | 0 |
+| `foreground` | Give the job first consideration and normal Windows priority. | false |
+| `exclusive_gpu` | Wait for other managed GPU jobs to finish and keep new ones waiting while this job runs. Requires positive `vram`. | false |
+| `category` | Use `index`, `render`, `compile`, `inference` or `other` for local peak estimates. | other |
+
+Interactive scheduling reserves 2 GiB and checks CPU demand. If a job requests GPU memory and the NVIDIA readings are missing, the job waits. Resource estimates help decide when to launch a program. The program can still use more than its estimate.
+
+From the command line, `plan FILE` previews and `plan FILE --apply` runs the jobs. Add `--mode batch` for a 1 GiB reserve or `--learn` to remember local category peaks. Only add `--apply` after reviewing the plan.
+
+## Optional interfaces
+
+### Ask your agent with `/sleepyram`
+
+**New in v0.1.1.** Use the new executable for this connection. The original v0.1.0 uses a different one-time advisor.
+
+Use `/sleepyram` to ask the agent you’re already working with whether a job fits on this PC. SleepyRAM takes a fresh local sample. Your current agent reads the figures and gives you a recommendation. No separate Codex login is required.
+
+| Your agent supports | How to ask |
+|---|---|
+| MCP prompts | Add the connection below. Choose **sleepyram** from the agent’s prompt menu. Some clients show `/sleepyram`, others prefix the server name. |
+| MCP tools only | Ask “Use the sleepyram tool to check whether I can run a four-thread job with 4096 MiB RAM. Explain the answer without changing anything.” |
+| Custom Markdown commands | Register the [command template](desktop/sleepyram.md) as `sleepyram` in your client and connect the MCP server. |
+| Ordinary chat | In SleepyRAM, open **This PC → /sleepyram**, review the snapshot, then choose **Copy for agent**. Paste it into your chat. |
+
+For advice alone, add a local stdio connection with the full path to the new EXE as the command and `["advice-mcp"]` as its arguments. This connection exposes one read-only prompt and one read-only tool. It rejects requests to reserve resources, change server state or unload models. If you already use the full `mcp` connection with the new EXE, it includes the same prompt and tool.
+
+Try a custom budget from PowerShell in the folder containing the new EXE.
+
+```powershell
+.\SleepyRAM.exe /sleepyram --threads 4 --ram 4096 --vram 0 | Out-String
+```
+
+The result is a request you can review and paste. The older `advise` command now prints the same plain text instead of calling a provider. Update scripts that expected a JSON decision. The defaults are two threads, 1,024 MiB RAM and zero VRAM. The MCP arguments are `threads`, `ram_mib` and `vram_mib`. A missing GPU reading means unknown. Take another sample if the workload changes.
+
+SleepyRAM supplies aggregate CPU, RAM and available GPU readings plus your estimates. It leaves out file paths, process names, IDs and credentials. Your agent’s data policy applies when you share the request. The app doesn’t execute the reply.
+
+### Automatic advice
+
+**Auto + Codex** is a separate opt-in background feature. It uses your signed-in Codex CLI during sustained pressure, including while the dashboard is closed. Automatic advice is limited to six attempts per day, at least 15 minutes apart. Choose **Start local** for local decisions or **Stop Auto** to end automatic requests. [Privacy](PRIVACY.md).
+
+### Let an agent check capacity
+
+To give a trusted MCP client access to SleepyRAM’s resource tools, add a separate stdio server. Set its command to the absolute path of `SleepyRAM.exe` and its argument list to `["mcp"]`. You can use this connection without changing how the agent launches its other servers.
+
+| Tool | What the agent can do |
+|---|---|
+| `sleepyram` | Prepare a read-only resource check for the current agent. Added in v0.1.1. |
+| `capacity_snapshot` | Check available resources, including a 200 ms CPU sample. |
+| `request_resources` | Ask for CPU slots, RAM and optional VRAM for up to 300 seconds. |
+| `renew_resources` | Extend a reservation before it expires. |
+| `release_resources` | Give the reservation back as soon as the job finishes. |
+| `my_tool_servers` | Inspect the calling agent’s managed tool servers. |
+| `sleep_tool_servers` | Request a nap for eligible idle servers belonging to that agent. |
+| `keep_tool_server_awake` | Set a timed hold for one of its servers. Send zero seconds to release it. |
+| `free_vram` | Request an unload from local Ollama and ComfyUI. This requires the explicit `--allow-unload` server option. |
+
+A typical job checks capacity, requests a short reservation, renews it only if needed and releases it on completion. A reservation coordinates participating jobs. Other applications can still consume the same resources. Unloading a model can interrupt work, so leave that option off unless you intend to allow it.
+
+### Interchangeable workers
+
+Sometimes the bottleneck is a line of requests waiting for one busy process. If any copy of a program can safely answer any request, one client can use a pool of up to eight copies. Ordinary **Connect** never turns this on.
+
+For example, counting words in text supplied by the caller works with any copy of the [offline example](desktop/examples/text_worker.rs). A browser tab you opened on worker one won’t exist on worker two. Keep account-specific operations, writes, transactions, leases and anything with session history out of a pool.
+
+Build the example from the `desktop` source directory with `cargo build --locked --release --example text_worker`. The following shows the argument order. Replace `WORKER_EXE` with the absolute path to the resulting `text_worker.exe`. In your MCP client, enter each argument separately.
+
+```text
+SleepyRAM.exe worker-pool --name offline --workers 3 --tools count_words,measure_text --idle 60 --timeout 30 -- WORKER_EXE
+```
+
+The pool starts one worker to verify the declared capabilities and approved tool names. It starts more as concurrent calls arrive. Each new or reawakened copy must match the first handshake and full catalog. A mismatch closes the pool to further work. A dispatched call is never retried automatically.
+
+Each pool belongs to one client and one reviewed command. Workers get separate working directories and a minimal environment. **They still have the launching Windows account’s access.** A worker can claim to be stateless and still touch files or the network. Review its code and permissions before trusting the declaration. Restart the pool if the program, dependencies or permissions change.
+
+In a separate v0.1.0 synthetic test of compute, compression and disk work, three pooled workers finished warm batches of 12 requests in a median **569 ms**, versus **935 ms** for three separate gateways on the previous native build. The first single echo after sleep took **223 ms** pooled versus **179 ms** separate. That extra verification costs time. [Worker requirements and limits](desktop/README.md#opt-in-pool-for-interchangeable-workers) · [Comparison details](BENCHMARK.md#optional-worker-pool)
+
+## Troubleshooting
+
+| What you see | What to check |
+|---|---|
+| The server never goes to sleep | Look for a hold, a current request or a connected session. Background calls can keep resetting the idle timer. |
+| The first call after a break is slow | The server has to start again. Pick a longer idle interval, hold it awake during a burst or restore the direct connection. |
+| The tool list is stale after an update | Review the server command first. `refresh --agent ID --server NAME --yes` launches that managed server to learn its catalog again. |
+| Auto is saved but nothing changes | Check the live controller heartbeat. Choose **Start local** and confirm that the selected window owns the foreground. |
+| A queue appears stuck | Check the requested RAM, thread count, GPU readings and any exclusive GPU job already running. |
+| A command prints nothing in PowerShell | Pipe the output through `Out-String`. The Windows app is a GUI executable. |
+
+## Verify
+
+To check a download, use PowerShell in the folder containing the file. Compare the result with the hash on the [matching release](https://github.com/ZeroFoundryAI/SleepyRAM/releases/tag/v0.1.1).
+
+```powershell
+Get-FileHash .\SleepyRAM.exe -Algorithm SHA256
+```
+
+The v0.1.1 executable used for the file-server test has SHA-256 `29d9bb97929a0dbfd8006f07be83840f72907cbec897552b23363131ba04cde1`.
+
+To build on Windows x64, install stable Rust for the MSVC target, Visual Studio C++ build tools and the Windows SDK. Run [Build Desktop.cmd](Build%20Desktop.cmd) in the project root. The first build fetches locked dependencies. The resulting EXE sits beside [Launch.cmd](Launch.cmd).
+
+```powershell
+cargo test --release --locked --manifest-path desktop/Cargo.toml --target x86_64-pc-windows-msvc
+.\SleepyRAM.exe --self-test | Out-String
+$LASTEXITCODE
+```
+
+The hidden self-test returns zero on success. To explore with synthetic rows and system actions disabled, launch `SleepyRAM.exe --demo`. Add `--grid` or `--widget` to try the smaller views.
+
+### Earlier Python edition
+
+If you came here for the original Python instructions, the [complete guide](PYTHON.md) is still available. Use the commands for your edition. The Windows executable has its own [build and controls reference](desktop/README.md).
+
+| In the Python edition | Where to go |
+|---|---|
+| Set up the Python launcher and dashboard | [Windows setup](PYTHON.md#start-on-windows) · [Engine](pcguvnah/) · [CLI](sleepyram/) |
+| Understand how the original controller follows a window or a game | [Automatic regulation](PYTHON.md#automatic-regulation) · [Game](PYTHON.md#game) · [What changes on the PC](PYTHON.md#what-changes-on-the-pc) |
+| Run the original example plan | [Queue instructions](PYTHON.md#try-a-queue) · [Example JSON](examples/demo.json) |
+| Connect Python MCP or try the Blender CUDA comparison | [Other integrations](PYTHON.md#other-integrations) · [Benchmark instructions](docs/python-benchmark.md) |
+| Reproduce the Python checks | [Verification commands](PYTHON.md#verify) · [Test suite](tests/) |
+
+[GNU GPL version 3 only](LICENSE) · [Bundled font license](desktop/ui/assets/OFL.txt)

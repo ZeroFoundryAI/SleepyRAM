@@ -1,0 +1,3 @@
+Use the connected SleepyRAM server’s read-only `sleepyram` tool once. If the user supplied job estimates, pass them as integers under `threads`, `ram_mib` and `vram_mib`. Otherwise use the defaults. If the tool is unavailable, ask the user for the snapshot from This PC → /sleepyram → Copy for agent. Do not guess the readings.
+
+Use only the aggregate measurements to recommend running now or conserving resources. Leave 2 GiB of RAM for interactive work. Treat missing readings as unknown. Give one short reason and one measurement to check next. Do not run jobs, reserve resources, change settings, unload models or call any other tools.

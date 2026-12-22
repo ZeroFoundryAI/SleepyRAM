@@ -22,8 +22,37 @@ Download **SleepyRAM.exe** from a trusted release and open it. That single file 
 
 - **This PC** shows a locally requested process list, disk and network rates, CPU, memory and available NVIDIA readings. Pin a trusted process, count folder entries or compare six deterministic vector jobs. The bounded comparison uses Rust threads and checks the outputs of every job.
 - **Auto** can recognize common games, creative apps and meetings. It checks the foreground identity every 40 ms and memory once per second. The optional Intel PresentMon 3.3 API exposes frame statistics in game focus. Local GPU data needs a supported driver. Choose **Auto + Codex** only if you want external advice during pressure.
-- **mcp** starts an eight-tool stdio resource server with a 200 ms CPU sample. It supports capacity_snapshot, request_resources, renew_resources, release_resources, my_tool_servers, sleep_tool_servers, keep_tool_server_awake and free_vram. Resource claims expire after at most five minutes. Boost requests are limited to the launching agent family. Model unload requires the explicit --allow-unload server flag or a confirmation in the app. It contacts Ollama and ComfyUI over loopback only.
-- Use **refresh --agent ID --server NAME --yes** to launch a managed tool to refresh its catalog. **audit DIR**, **capacity**, **measure**, **focus PID**, **focus follow**, **game PID**, **game auto** and **compare --pairs 5** are local commands. **advise** calls Codex. For a trusted plan use **plan FILE --apply** with optional **--mode batch** and **--learn** to remember local category peaks. The batch reserve is 1 GiB. Interactive mode reserves 2 GiB.
+- **mcp** starts a nine-tool stdio resource server with a 200 ms CPU sample. It supports sleepyram, capacity_snapshot, request_resources, renew_resources, release_resources, my_tool_servers, sleep_tool_servers, keep_tool_server_awake and free_vram. Resource claims expire after at most five minutes. Boost requests are limited to the launching agent family. Model unload requires the explicit --allow-unload server flag or a confirmation in the app. It contacts Ollama and ComfyUI over loopback only.
+- Use **refresh --agent ID --server NAME --yes** to launch a managed tool to refresh its catalog. **audit DIR**, **capacity**, **measure**, **focus PID**, **focus follow**, **game PID**, **game auto** and **compare --pairs 5** are local commands. **advise** is a local alias of **/sleepyram**. Since 0.1.1 it prints the request as plain text and no longer calls a provider. For a trusted plan use **plan FILE --apply** with optional **--mode batch** and **--learn** to remember local category peaks. The batch reserve is 1 GiB. Interactive mode reserves 2 GiB.
+
+## Ask your agent with `/sleepyram`
+
+**Available since v0.1.1.** The v0.1.0 EXE predates this command. Use the new executable for this connection.
+
+Use `/sleepyram` to ask the agent you’re already working with whether a job fits on this PC. SleepyRAM takes a fresh local sample. Your current agent reads the figures and gives you a recommendation. No separate Codex login is required.
+
+| Your agent supports | How to ask |
+|---|---|
+| MCP prompts | Add the connection below. Choose **sleepyram** from the agent’s prompt menu. Some clients show `/sleepyram`, others prefix the server name. |
+| MCP tools only | Ask “Use the sleepyram tool to check whether I can run a four-thread job with 4096 MiB RAM. Explain the answer without changing anything.” |
+| Custom Markdown commands | Register the [command template](sleepyram.md) as `sleepyram` in your client and connect the MCP server. |
+| Ordinary chat | In SleepyRAM, open **This PC → /sleepyram**, review the snapshot, then choose **Copy for agent**. Paste it into your chat. |
+
+For advice alone, add a local stdio connection with the full path to the new EXE as the command and `["advice-mcp"]` as its arguments. This connection exposes one read-only prompt and one read-only tool. It rejects requests to reserve resources, change server state or unload models. If you already use the full `mcp` connection with the new EXE, it includes the same prompt and tool.
+
+Try a custom budget from PowerShell in the folder containing the new EXE.
+
+```powershell
+.\SleepyRAM.exe /sleepyram --threads 4 --ram 4096 --vram 0 | Out-String
+```
+
+The result is a request you can review and paste. The defaults are two threads, 1,024 MiB RAM and zero VRAM. The MCP arguments are `threads`, `ram_mib` and `vram_mib`. A missing GPU reading means unknown. Take another sample if the workload changes.
+
+SleepyRAM supplies aggregate CPU, RAM and available GPU readings plus your estimates. It leaves out file paths, process names, IDs and credentials. Your agent’s data policy applies when you share the request. The app doesn’t execute the reply.
+
+### Automatic advice
+
+**Auto + Codex** is a separate opt-in background feature. It uses your signed-in Codex CLI during sustained pressure, including while the dashboard is closed. Automatic advice is limited to six attempts per day, at least 15 minutes apart. Choose **Start local** for local decisions or **Stop Auto** to end automatic requests. [Privacy](../PRIVACY.md).
 
 ## Opt-in pool for interchangeable workers
 
@@ -61,7 +90,7 @@ One worker starts for live verification. Additional workers start as concurrent 
 
 ## Local data
 
-The app reads known agent configuration paths only on a requested scan or confirmed change. The gateway stores tool descriptions, handshakes and heartbeats locally. SleepyRAM stores settings, backups, catalogs, requests and versioned copies under %LOCALAPPDATA%\\SleepyRAM or an existing legacy PCGuvnah\\sleepy folder. Backups can contain credentials. Keep those files private. Restore tools before removing installed copies. The optional advisor uses the separately installed Codex CLI only after explicit selection. It sends aggregate resource measurements and estimates. Automatic advice is limited to six attempts per day with at least 15 minutes between attempts. SleepyRAM creates no startup task or service. Agents, servers and jobs retain their own behavior.
+The app reads known agent configuration paths only on a requested scan or confirmed change. The gateway stores tool descriptions, handshakes and heartbeats locally. SleepyRAM stores settings, backups, catalogs, requests and versioned copies under %LOCALAPPDATA%\\SleepyRAM or an existing legacy PCGuvnah\\sleepy folder. Backups can contain credentials. Keep those files private. Restore tools before removing installed copies. The optional Auto + Codex controller uses the separately installed Codex CLI only after explicit selection. It sends aggregate resource measurements and estimates. Automatic advice is limited to six attempts per day with at least 15 minutes between attempts. SleepyRAM creates no startup task or service. Agents, servers and jobs retain their own behavior.
 
 ## Build from source
 

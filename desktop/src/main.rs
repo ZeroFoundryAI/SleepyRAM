@@ -1,4 +1,5 @@
 #![windows_subsystem = "windows"]
+mod advice;
 mod advisor;
 mod agent;
 mod compare;
@@ -22,12 +23,16 @@ fn command(args: &[String]) -> runtime::Result<serde_json::Value> {
       "plan" if args.get(1).is_some_and(|s|!s.starts_with('-'))=>queue::plan(&args[1],args.iter().any(|a|a=="--apply")),
       "scan"|"plan"|"show"=>Ok(serde_json::Value::Array(setup::list().as_array().unwrap().iter().filter(|v|flag("--agent").is_none_or(|x|v["agent"]==x)&&flag("--server").is_none_or(|x|v["server"]==x)).cloned().collect())),
       "agents"=>Ok(serde_json::from_str(include_str!("agents.json")).unwrap()),
-      "mcp"|"--mcp"=>agent::serve(),
+      "advice-mcp" if args.len() == 1 => agent::serve(true),
+      "mcp"|"--mcp"=>match &args[1..] {
+          [] => agent::serve(false),
+          [opt] if opt == "--allow-unload" => agent::serve(false),
+          _ => Err("Use advice-mcp or mcp [--allow-unload]".into()),
+      },
       "capacity"=>Ok(agent::capacity()),
       "measure"=>Ok(json!({"gateways":state::snapshot()["rows"],"processes_mib_pid_name":host::inspect()})),
       "audit"=>Ok(host::audit(std::path::Path::new(args.get(1).ok_or("Supply a directory")?))),
       "compare"=>compare::pairs(flag("--pairs").unwrap_or("8").parse().map_err(|_|"Invalid pairs")?),
-      "advise"=>{let v=agent::capacity();advisor::ask(v["cpu"].as_u64().unwrap_or(0),v["free"].as_u64().unwrap_or(0),flag("--threads").unwrap_or("2").parse().map_err(|_|"Invalid threads")?,flag("--ram").unwrap_or("1024").parse().map_err(|_|"Invalid RAM")?,flag("--vram").unwrap_or("0").parse().map_err(|_|"Invalid VRAM")?)},
       "game"=>controls::focus(&match args.get(1).map(String::as_str){Some("auto")|None=>"auto".into(),Some(id)=>format!("game-{id}")}),
       "auto" if args.len()==1||args[1]=="status"=>Ok(state::snapshot()),
       "refresh"=>setup::refresh(flag("--agent").ok_or("Specify --agent")?,flag("--server").ok_or("Specify --server")?,args.iter().any(|a|a=="--yes")),
@@ -45,7 +50,7 @@ fn command(args: &[String]) -> runtime::Result<serde_json::Value> {
       }
       "policy"=>runtime::set_priority(args.get(1).ok_or("Missing priority")?,false).map(|_|json!("Saved")),
       "auto"|"focus"|"hold"|"release"|"nap"=>controls::execute(&args.join(":")),
-      "--help"|"-h"=>Ok(json!("SleepyRAM [--grid | --widget] [--demo] | worker-pool --workers N --tools NAME[,NAME] -- EXE [ARGS] | agents | scan | status | mcp | capacity | measure | audit DIR | compare | advise | refresh --agent ID --server NAME --yes |  plan FILE [--apply] | apply/restore/migrate --agent ID --server NAME [--idle 600] --yes | auto local/codex/off | focus manual/window/game/off | policy normal/below_normal/idle | nap | hold/release PID")),
+      "--help"|"-h"=>Ok(json!("SleepyRAM [--grid | --widget] [--demo] | worker-pool --workers N --tools NAME[,NAME] -- EXE [ARGS] | agents | scan | status | advice-mcp | mcp [--allow-unload] | capacity | measure | audit DIR | compare | /sleepyram [--threads N --ram MiB --vram MiB] (alias: advise) | refresh --agent ID --server NAME --yes |  plan FILE [--apply] | apply/restore/migrate --agent ID --server NAME [--idle 600] --yes | auto local/codex/off | focus manual/window/game/off | policy normal/below_normal/idle | nap | hold/release PID")),
       _=>Err("Unknown option. Use --help.".into())
     }
 }
@@ -67,6 +72,13 @@ fn launch() -> runtime::Result<()> {
         )
     {
         return desktop::launch(&args);
+    }
+    if matches!(
+        args.first().map(String::as_str),
+        Some("/sleepyram" | "advise")
+    ) {
+        println!("{}", advice::cli(&args[1..])?);
+        return Ok(());
     }
     let value = command(&args)?;
     if !value.is_null() {

@@ -14,6 +14,7 @@
 !/desktop/Cargo.lock
 !/desktop/build.rs
 !/desktop/README.md
+!/desktop/sleepyram.md
 !/desktop/src/
 !/desktop/src/*.rs
 !/desktop/src/gateway/
@@ -64,3 +65,5 @@
 !/scripts/benchmark_files.py
 !/scripts/package.json
 !/scripts/package-lock.json
+!/docs/files-v0.1.1.json
+!/docs/paired-versions.json
