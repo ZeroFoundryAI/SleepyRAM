@@ -264,7 +264,7 @@ class Child:
         self.on_notify = None      # server -> agent notification forwarder
         self.priority = 'normal'
         self.generation = 0        # bumps on every start; stale replies are dropped
-        self.stateful = False      # browsers and the like: never napped on request
+        self.stateful = False      # keep session state until the client disconnects
         self.stay_awake = False    # direct mode: connected for the agent's whole session
         self.subscriptions = set() # live resources/subscribe URIs keep the server up
         self.expected_proto = None # the version promised to the agent from the catalog
@@ -410,13 +410,13 @@ class Child:
                 await self.stop()
 
     def keep_up(self):
-        return self.stay_awake or bool(self.subscriptions)
+        return self.stay_awake or self.stateful or bool(self.subscriptions)
 
     async def nap(self, min_idle):
         """Stop now if idle long enough; used by PCGuvnah under memory pressure."""
         async with self.lock:
             if self.alive() and self.active == 0 and self.idle_seconds() >= min_idle \
-                    and not self.stateful and not self.keep_up():
+                    and not self.keep_up():
                 log(self.name, 'napping on request')
                 await self.stop()
                 return True
@@ -682,7 +682,7 @@ class Gateway:
             'idle_seconds': round(child.idle_seconds(), 1) if child.alive() else None,
             'last_call_at': child.last_call, 'rss_bytes': tree_rss(child.pid) if child.alive() else 0,
             'priority': child.priority, 'updated_at': time.time(), 'version': VERSION,
-            'mode': 'connected' if child.stay_awake else 'on-demand',
+            'mode': 'connected' if child.stay_awake or (child.alive() and child.keep_up()) else 'on-demand',
         }
         atomic_write_json(state_dir() / 'gateways' / ('%d.json' % os.getpid()), record)
 
@@ -907,7 +907,7 @@ def main(argv=None):
     ap.add_argument('--idle', type=int, default=600, help='seconds unused before the real server stops')
     ap.add_argument('--startup', type=int, default=120, help='seconds allowed for the real server to start')
     ap.add_argument('--refresh', action='store_true', help='rebuild the catalog and exit')
-    ap.add_argument('--stateful', action='store_true', help='holds session state (a browser): never napped on request')
+    ap.add_argument('--stateful', action='store_true', help='preserve session state after first use until disconnect')
     ap.add_argument('argv', nargs=argparse.REMAINDER)
     a = ap.parse_args(argv)
     real = a.argv[1:] if a.argv[:1] == ['--'] else a.argv

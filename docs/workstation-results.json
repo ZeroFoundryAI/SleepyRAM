@@ -1,0 +1,949 @@
+{
+  "executable": "f219912bcd7f0fa22784fab42adf3144219e719675e7e7fc1dce1cf7114b7cb8",
+  "counters": [
+    "min",
+    "median",
+    "p95",
+    "max"
+  ],
+  "windows": {
+    "desktop": {
+      "samples": 143,
+      "switches": 0,
+      "seconds": 75.638,
+      "metrics": {
+        "physical_used_mib": [
+          20788.97,
+          20985.52,
+          22064.86,
+          22329.93
+        ],
+        "available_mib": [
+          10259.05,
+          11603.46,
+          11794.5,
+          11800.01
+        ],
+        "commit_mib": [
+          41136.36,
+          41373.5,
+          44033.81,
+          44336.37
+        ],
+        "limit_mib": [
+          60236.97,
+          60236.97,
+          60236.97,
+          60236.97
+        ],
+        "cache_mib": [
+          6640.84,
+          6771.3,
+          6808.97,
+          6812.09
+        ],
+        "processes": [
+          549,
+          555,
+          560,
+          573
+        ],
+        "threads": [
+          6726,
+          6812,
+          7006,
+          7029
+        ],
+        "handles": [
+          204730,
+          206104,
+          208311,
+          209079
+        ],
+        "read_mib_s": [
+          0.0,
+          0.0,
+          0.76,
+          6.83
+        ],
+        "write_mib_s": [
+          0.0,
+          0.77,
+          15.63,
+          33.9
+        ],
+        "rx_mib_s": [
+          0.0,
+          0.01,
+          0.03,
+          0.47
+        ],
+        "tx_mib_s": [
+          0.0,
+          0.0,
+          0.03,
+          0.46
+        ],
+        "cpu_pct": [
+          3.0,
+          32.8,
+          67.1,
+          82.6
+        ],
+        "gpu_pct": [
+          0.0,
+          6.0,
+          46.0,
+          100.0
+        ],
+        "vram_used_mib": [
+          3557.0,
+          3557.5,
+          5014.0,
+          5072.0
+        ],
+        "vram_total_mib": [
+          6144.0,
+          6144.0,
+          6144.0,
+          6144.0
+        ],
+        "gpu_w": [
+          5.14,
+          7.42,
+          79.7,
+          109.02
+        ],
+        "gpu_c": [
+          58.0,
+          60.0,
+          70.0,
+          73.0
+        ]
+      }
+    },
+    "mixed": {
+      "samples": 335,
+      "switches": 0,
+      "seconds": 174.007,
+      "metrics": {
+        "physical_used_mib": [
+          20825.1,
+          21876.5,
+          24546.12,
+          24679.41
+        ],
+        "available_mib": [
+          7909.57,
+          10712.47,
+          11666.64,
+          11763.87
+        ],
+        "commit_mib": [
+          41133.14,
+          42794.4,
+          46272.71,
+          46561.2
+        ],
+        "limit_mib": [
+          60236.97,
+          60236.97,
+          60236.97,
+          60236.97
+        ],
+        "cache_mib": [
+          6544.52,
+          6952.1,
+          7336.49,
+          7390.57
+        ],
+        "processes": [
+          551,
+          583,
+          600,
+          610
+        ],
+        "threads": [
+          6745,
+          6947,
+          7066,
+          7111
+        ],
+        "handles": [
+          204927,
+          211565,
+          216468,
+          217703
+        ],
+        "read_mib_s": [
+          0.0,
+          0.04,
+          73.0,
+          475.87
+        ],
+        "write_mib_s": [
+          0.0,
+          1.06,
+          16.31,
+          132.68
+        ],
+        "rx_mib_s": [
+          0.0,
+          0.01,
+          0.03,
+          0.47
+        ],
+        "tx_mib_s": [
+          0.0,
+          0.0,
+          0.03,
+          0.89
+        ],
+        "cpu_pct": [
+          3.3,
+          49.9,
+          100.0,
+          100.0
+        ],
+        "gpu_pct": [
+          0.0,
+          6.0,
+          11.0,
+          27.0
+        ],
+        "vram_used_mib": [
+          3549.0,
+          3550.0,
+          4355.0,
+          4361.0
+        ],
+        "vram_total_mib": [
+          6144.0,
+          6144.0,
+          6144.0,
+          6144.0
+        ],
+        "gpu_w": [
+          6.91,
+          7.82,
+          8.52,
+          23.7
+        ],
+        "gpu_c": [
+          58.0,
+          58.0,
+          59.0,
+          61.0
+        ]
+      }
+    },
+    "queue_and_controls": {
+      "samples": 66,
+      "switches": 0,
+      "seconds": 34.112,
+      "metrics": {
+        "physical_used_mib": [
+          24187.36,
+          24332.53,
+          24492.28,
+          24500.81
+        ],
+        "available_mib": [
+          8088.16,
+          8256.44,
+          8385.5,
+          8401.61
+        ],
+        "commit_mib": [
+          45225.36,
+          45383.12,
+          45599.2,
+          45630.35
+        ],
+        "limit_mib": [
+          60236.97,
+          60236.97,
+          60236.97,
+          60236.97
+        ],
+        "cache_mib": [
+          7226.7,
+          7247.98,
+          7258.33,
+          7258.75
+        ],
+        "processes": [
+          562,
+          569.0,
+          574,
+          578
+        ],
+        "threads": [
+          6900,
+          7021.5,
+          7208,
+          7247
+        ],
+        "handles": [
+          211607,
+          213270.5,
+          215947,
+          217072
+        ],
+        "read_mib_s": [
+          0.0,
+          0.0,
+          5.6,
+          7.24
+        ],
+        "write_mib_s": [
+          0.05,
+          2.05,
+          28.45,
+          36.14
+        ],
+        "rx_mib_s": [
+          0.0,
+          0.01,
+          0.03,
+          0.04
+        ],
+        "tx_mib_s": [
+          0.0,
+          0.0,
+          0.02,
+          0.03
+        ],
+        "cpu_pct": [
+          21.8,
+          50.5,
+          76.2,
+          93.9
+        ],
+        "gpu_pct": [
+          5.0,
+          19.0,
+          31.0,
+          39.0
+        ],
+        "vram_used_mib": [
+          4350.0,
+          4422.0,
+          4497.0,
+          4497.0
+        ],
+        "vram_total_mib": [
+          6144.0,
+          6144.0,
+          6144.0,
+          6144.0
+        ],
+        "gpu_w": [
+          7.78,
+          23.44,
+          31.55,
+          32.06
+        ],
+        "gpu_c": [
+          59.0,
+          62.0,
+          63.0,
+          63.0
+        ]
+      }
+    },
+    "legacy_retest": {
+      "samples": 121,
+      "switches": 0,
+      "seconds": 62.802,
+      "metrics": {
+        "physical_used_mib": [
+          21193.35,
+          21556.71,
+          24585.44,
+          24791.45
+        ],
+        "available_mib": [
+          7797.52,
+          11032.27,
+          11226.5,
+          11395.62
+        ],
+        "commit_mib": [
+          41427.28,
+          41859.24,
+          45750.47,
+          46037.65
+        ],
+        "limit_mib": [
+          60236.97,
+          60236.97,
+          60236.97,
+          60236.97
+        ],
+        "cache_mib": [
+          7237.01,
+          7758.15,
+          7842.39,
+          7844.15
+        ],
+        "processes": [
+          557,
+          579,
+          594,
+          607
+        ],
+        "threads": [
+          6895,
+          7081,
+          7251,
+          7314
+        ],
+        "handles": [
+          206886,
+          211391,
+          217557,
+          219375
+        ],
+        "read_mib_s": [
+          0.0,
+          0.04,
+          21.33,
+          57.72
+        ],
+        "write_mib_s": [
+          0.0,
+          1.4,
+          15.52,
+          24.05
+        ],
+        "rx_mib_s": [
+          0.0,
+          0.02,
+          0.13,
+          0.66
+        ],
+        "tx_mib_s": [
+          0.0,
+          0.01,
+          7.15,
+          20.65
+        ],
+        "cpu_pct": [
+          8.0,
+          51.3,
+          94.0,
+          100.0
+        ],
+        "gpu_pct": [
+          3.0,
+          6.0,
+          25.0,
+          37.0
+        ],
+        "vram_used_mib": [
+          3552.0,
+          3580.0,
+          4525.0,
+          4633.0
+        ],
+        "vram_total_mib": [
+          6144.0,
+          6144.0,
+          6144.0,
+          6144.0
+        ],
+        "gpu_w": [
+          5.51,
+          6.6,
+          25.13,
+          26.18
+        ],
+        "gpu_c": [
+          59.0,
+          60.0,
+          63.0,
+          64.0
+        ]
+      }
+    }
+  },
+  "trials": [
+    {
+      "round": 1,
+      "engine": "direct",
+      "verified": 44,
+      "same_stateful_process": true,
+      "list_ms": 1399.81,
+      "private_mib": {
+        "listed": 268.235,
+        "active": 273.348,
+        "one": 238.426,
+        "resumed": 240.191
+      },
+      "wall_ms": {
+        "batch0": 424.23,
+        "batch1": 304.49,
+        "batch2": 314.29,
+        "batch3": 329.42,
+        "single0": 1.21,
+        "single1": 1.12,
+        "single2": 1.33,
+        "single3": 1.33,
+        "single4": 8.98,
+        "single5": 1.19,
+        "single6": 1.45,
+        "single7": 1.27,
+        "single8": 1.03,
+        "single9": 1.0,
+        "single10": 0.86,
+        "single11": 0.98,
+        "single12": 1.24,
+        "single13": 0.92,
+        "resume": 352.3
+      }
+    },
+    {
+      "round": 1,
+      "engine": "python",
+      "verified": 44,
+      "same_stateful_process": false,
+      "list_ms": 384.03,
+      "private_mib": {
+        "listed": 120.997,
+        "active": 406.946,
+        "one": 165.581,
+        "resumed": 388.219
+      },
+      "wall_ms": {
+        "batch0": 1776.33,
+        "batch1": 348.91,
+        "batch2": 363.82,
+        "batch3": 363.43,
+        "single0": 2.1,
+        "single1": 1.94,
+        "single2": 2.11,
+        "single3": 2.42,
+        "single4": 1.85,
+        "single5": 2.31,
+        "single6": 2.41,
+        "single7": 1.46,
+        "single8": 5.06,
+        "single9": 1.63,
+        "single10": 1.91,
+        "single11": 1.83,
+        "single12": 1.74,
+        "single13": 1.58,
+        "resume": 1790.31
+      }
+    },
+    {
+      "round": 1,
+      "engine": "rust",
+      "verified": 44,
+      "same_stateful_process": true,
+      "list_ms": 54.14,
+      "private_mib": {
+        "listed": 10.785,
+        "active": 286.365,
+        "one": 107.949,
+        "resumed": 262.435
+      },
+      "wall_ms": {
+        "batch0": 1943.46,
+        "batch1": 381.75,
+        "batch2": 373.81,
+        "batch3": 368.83,
+        "single0": 1.81,
+        "single1": 1.5,
+        "single2": 1.29,
+        "single3": 3.2,
+        "single4": 1.49,
+        "single5": 1.42,
+        "single6": 1.78,
+        "single7": 1.02,
+        "single8": 1.07,
+        "single9": 1.01,
+        "single10": 1.26,
+        "single11": 1.16,
+        "single12": 1.07,
+        "single13": 1.16,
+        "resume": 1757.01
+      }
+    },
+    {
+      "round": 2,
+      "engine": "python",
+      "verified": 44,
+      "same_stateful_process": false,
+      "list_ms": 385.02,
+      "private_mib": {
+        "listed": 120.808,
+        "active": 404.598,
+        "one": 165.199,
+        "resumed": 387.446
+      },
+      "wall_ms": {
+        "batch0": 1932.14,
+        "batch1": 345.18,
+        "batch2": 369.82,
+        "batch3": 391.11,
+        "single0": 2.41,
+        "single1": 2.56,
+        "single2": 3.05,
+        "single3": 15.75,
+        "single4": 16.84,
+        "single5": 13.35,
+        "single6": 9.86,
+        "single7": 2.15,
+        "single8": 2.2,
+        "single9": 2.36,
+        "single10": 5.97,
+        "single11": 1.79,
+        "single12": 4.74,
+        "single13": 3.82,
+        "resume": 3432.87
+      }
+    },
+    {
+      "round": 2,
+      "engine": "rust",
+      "verified": 44,
+      "same_stateful_process": true,
+      "list_ms": 81.44,
+      "private_mib": {
+        "listed": 10.784,
+        "active": 285.45,
+        "one": 106.827,
+        "resumed": 261.257
+      },
+      "wall_ms": {
+        "batch0": 2775.13,
+        "batch1": 466.86,
+        "batch2": 482.43,
+        "batch3": 487.46,
+        "single0": 12.29,
+        "single1": 2.22,
+        "single2": 2.93,
+        "single3": 1.66,
+        "single4": 1.93,
+        "single5": 4.64,
+        "single6": 2.66,
+        "single7": 72.12,
+        "single8": 1.73,
+        "single9": 2.83,
+        "single10": 84.22,
+        "single11": 11.83,
+        "single12": 3.1,
+        "single13": 5.57,
+        "resume": 4076.93
+      }
+    },
+    {
+      "round": 2,
+      "engine": "direct",
+      "verified": 44,
+      "same_stateful_process": true,
+      "list_ms": 3353.72,
+      "private_mib": {
+        "listed": 268.704,
+        "active": 269.599,
+        "one": 237.431,
+        "resumed": 238.978
+      },
+      "wall_ms": {
+        "batch0": 643.18,
+        "batch1": 519.31,
+        "batch2": 521.38,
+        "batch3": 537.47,
+        "single0": 33.26,
+        "single1": 2.26,
+        "single2": 4.27,
+        "single3": 6.0,
+        "single4": 1.4,
+        "single5": 1.65,
+        "single6": 4.4,
+        "single7": 15.17,
+        "single8": 1.66,
+        "single9": 1.3,
+        "single10": 1.13,
+        "single11": 1.31,
+        "single12": 1.09,
+        "single13": 1.56,
+        "resume": 409.0
+      }
+    },
+    {
+      "round": 3,
+      "engine": "rust",
+      "verified": 44,
+      "same_stateful_process": true,
+      "list_ms": 69.75,
+      "private_mib": {
+        "listed": 10.797,
+        "active": 286.074,
+        "one": 108.317,
+        "resumed": 262.001
+      },
+      "wall_ms": {
+        "batch0": 1923.03,
+        "batch1": 351.38,
+        "batch2": 363.95,
+        "batch3": 373.94,
+        "single0": 1.2,
+        "single1": 1.43,
+        "single2": 1.48,
+        "single3": 1.54,
+        "single4": 1.26,
+        "single5": 1.58,
+        "single6": 1.15,
+        "single7": 1.25,
+        "single8": 1.05,
+        "single9": 1.5,
+        "single10": 1.09,
+        "single11": 1.68,
+        "single12": 1.1,
+        "single13": 1.01,
+        "resume": 1778.67
+      }
+    },
+    {
+      "round": 3,
+      "engine": "direct",
+      "verified": 44,
+      "same_stateful_process": true,
+      "list_ms": 1489.04,
+      "private_mib": {
+        "listed": 268.921,
+        "active": 273.789,
+        "one": 237.95,
+        "resumed": 240.441
+      },
+      "wall_ms": {
+        "batch0": 451.88,
+        "batch1": 389.32,
+        "batch2": 385.59,
+        "batch3": 397.61,
+        "single0": 1.35,
+        "single1": 1.2,
+        "single2": 1.3,
+        "single3": 1.12,
+        "single4": 2.74,
+        "single5": 1.58,
+        "single6": 2.24,
+        "single7": 1.09,
+        "single8": 1.16,
+        "single9": 1.28,
+        "single10": 1.14,
+        "single11": 3.0,
+        "single12": 1.53,
+        "single13": 9.01,
+        "resume": 396.19
+      }
+    },
+    {
+      "round": 3,
+      "engine": "python",
+      "verified": 44,
+      "same_stateful_process": false,
+      "list_ms": 409.67,
+      "private_mib": {
+        "listed": 121.02,
+        "active": 405.696,
+        "one": 165.199,
+        "resumed": 387.523
+      },
+      "wall_ms": {
+        "batch0": 2323.98,
+        "batch1": 421.21,
+        "batch2": 395.92,
+        "batch3": 432.72,
+        "single0": 3.23,
+        "single1": 2.46,
+        "single2": 2.75,
+        "single3": 2.56,
+        "single4": 2.24,
+        "single5": 2.68,
+        "single6": 2.27,
+        "single7": 2.36,
+        "single8": 2.59,
+        "single9": 2.3,
+        "single10": 2.34,
+        "single11": 2.29,
+        "single12": 1.84,
+        "single13": 2.14,
+        "resume": 2075.03
+      }
+    },
+    {
+      "round": 1,
+      "engine": "patched",
+      "verified": 44,
+      "same_stateful_process": true,
+      "list_ms": 452.29,
+      "private_mib": {
+        "listed": 121.337,
+        "active": 406.361,
+        "one": 229.348,
+        "resumed": 383.715
+      },
+      "wall_ms": {
+        "batch0": 2459.98,
+        "batch1": 498.13,
+        "batch2": 581.64,
+        "batch3": 592.65,
+        "single0": 2.3,
+        "single1": 1.93,
+        "single2": 2.19,
+        "single3": 2.16,
+        "single4": 2.09,
+        "single5": 2.51,
+        "single6": 2.18,
+        "single7": 2.53,
+        "single8": 1.6,
+        "single9": 2.26,
+        "single10": 2.25,
+        "single11": 2.51,
+        "single12": 2.16,
+        "single13": 1.59,
+        "resume": 1840.62
+      }
+    },
+    {
+      "round": 2,
+      "engine": "patched",
+      "verified": 44,
+      "same_stateful_process": true,
+      "list_ms": 567.33,
+      "private_mib": {
+        "listed": 120.765,
+        "active": 404.921,
+        "one": 229.336,
+        "resumed": 385.184
+      },
+      "wall_ms": {
+        "batch0": 2401.87,
+        "batch1": 406.94,
+        "batch2": 457.62,
+        "batch3": 481.37,
+        "single0": 3.08,
+        "single1": 2.66,
+        "single2": 2.4,
+        "single3": 2.57,
+        "single4": 1.72,
+        "single5": 2.5,
+        "single6": 1.62,
+        "single7": 1.69,
+        "single8": 3.06,
+        "single9": 2.16,
+        "single10": 1.99,
+        "single11": 2.98,
+        "single12": 2.03,
+        "single13": 1.64,
+        "resume": 2337.67
+      }
+    },
+    {
+      "round": 3,
+      "engine": "patched",
+      "verified": 44,
+      "same_stateful_process": true,
+      "list_ms": 788.08,
+      "private_mib": {
+        "listed": 121.102,
+        "active": 405.141,
+        "one": 228.641,
+        "resumed": 383.781
+      },
+      "wall_ms": {
+        "batch0": 2414.35,
+        "batch1": 379.8,
+        "batch2": 366.58,
+        "batch3": 381.34,
+        "single0": 46.5,
+        "single1": 2.09,
+        "single2": 2.01,
+        "single3": 2.28,
+        "single4": 2.44,
+        "single5": 2.0,
+        "single6": 2.11,
+        "single7": 2.03,
+        "single8": 3.75,
+        "single9": 2.96,
+        "single10": 2.24,
+        "single11": 2.21,
+        "single12": 2.09,
+        "single13": 1.94,
+        "resume": 1862.48
+      }
+    }
+  ],
+  "jobs": [
+    {
+      "phase": "1-direct",
+      "wall_s": 3.6058,
+      "peak_private_mib": 119.9258,
+      "first_choice_done_s": 3.5309
+    },
+    {
+      "phase": "1-queue",
+      "wall_s": 4.3418,
+      "peak_private_mib": 93.5312,
+      "first_choice_done_s": 4.1646
+    },
+    {
+      "phase": "2-queue",
+      "wall_s": 4.3418,
+      "peak_private_mib": 91.0234,
+      "first_choice_done_s": 4.108
+    },
+    {
+      "phase": "2-direct",
+      "wall_s": 3.1927,
+      "peak_private_mib": 108.4258,
+      "first_choice_done_s": 3.109
+    },
+    {
+      "phase": "3-direct",
+      "wall_s": 3.6335,
+      "peak_private_mib": 124.25,
+      "first_choice_done_s": 3.5209
+    },
+    {
+      "phase": "3-queue",
+      "wall_s": 4.3219,
+      "peak_private_mib": 93.5859,
+      "first_choice_done_s": 4.2266
+    }
+  ],
+  "controls": {
+    "focus_cycles": [
+      {
+        "boost_s": 1.906,
+        "restore_s": 1.111
+      },
+      {
+        "boost_s": 0.759,
+        "restore_s": 1.137
+      },
+      {
+        "boost_s": 1.467,
+        "restore_s": 0.766
+      }
+    ],
+    "lease_isolation": true,
+    "advice_readonly": true,
+    "controller_online": true,
+    "controller_offline": true,
+    "ram_mib_refusal": "RAM reserve",
+    "threads_refusal": "CPU budget",
+    "vram_mib_refusal": "GPU budget",
+    "verified_jobs": 18
+  },
+  "independent_host_batch_ms": [
+    16753,
+    9043,
+    12788
+  ],
+  "independent_host_reads": 12
+}

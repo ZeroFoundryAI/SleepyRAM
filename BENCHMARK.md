@@ -1,5 +1,7 @@
 # SleepyRAM on Windows x64
 
+For the wider system measurements, see [Windows activity, simultaneous tool use, state retention, queue cost and resource controls](docs/workstation.md). The file tests below measure a single workload.
+
 ## v0.1.2
 
 ### One server reading, the rest idle

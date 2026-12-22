@@ -89,7 +89,7 @@ The 54-server test ran three pairs with a 20-second idle timer and up to six con
 
 All **20,826 reads** in the larger test and **11,430 reads** in the smaller one matched the source files. With all 54 loaded, private memory went from 5,901.36 to 5,248.04 MiB. With all eight loaded it went from 874.20 to 889.49 MiB. The gateways add overhead while everything is active. The measurements exclude the dashboard, driver and unrelated programs. They describe one PC and two workloads. They do not set a server limit or predict savings for every tool.
 
-[Method and older results](BENCHMARK.md) · [Verify the gateway changes](docs/live-gateway-checks.md) · [Repeat both tests](scripts/README.md)
+[Whole-PC observations, mixed tools and queue results](docs/workstation.md) · [Method and older results](BENCHMARK.md) · [Verify the gateway changes](docs/live-gateway-checks.md) · [Repeat both tests](scripts/README.md)
 
 The dashboard reports resident working set for managed child processes. The table measures private memory across process trees. Those counters cover different things. **Test results** in the app replays the [earlier Python comparison](docs/python-benchmark.md) with synthetic tools.
 

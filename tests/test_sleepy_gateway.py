@@ -35,7 +35,7 @@ def refresh(home, extra_env=None):
 
 
 class Session:
-    def __init__(self, home, idle=5, extra_env=None, prebuilt=True):
+    def __init__(self, home, idle=5, extra_env=None, prebuilt=True, stateful=False):
         self.home = Path(home)
         self.pidfile = self.home / 'fake.pid'
         self.events = self.home / 'events.txt'
@@ -43,7 +43,7 @@ class Session:
         if prebuilt and not list((self.home / 'catalogs').glob('*.json')):
             refresh(home, extra_env)
         self.proc = subprocess.Popen(
-            gateway_argv(idle),
+            gateway_argv(idle, *(['--stateful'] if stateful else [])),
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=env)
         self.inbox = queue.Queue()
         threading.Thread(target=self._read, daemon=True).start()
@@ -129,6 +129,29 @@ def test_catalog_then_sleep_then_wake(session):
     assert session.child_alive()
     # idle window is 5 s
     assert until(lambda: not session.child_alive(), 25)
+
+
+def test_stateful_catalog_is_lazy_but_session_survives_timeout_and_nap(tmp_path, monkeypatch):
+    from pcguvnah.sleepy import control, request_nap, status
+    monkeypatch.setenv('SLEEPY_RAM_HOME', str(tmp_path))
+    monkeypatch.setattr(control, 'MIN_NAP_IDLE', 0)
+    s = Session(tmp_path, idle=1, stateful=True)
+    try:
+        init(s)
+        assert 'result' in s.call('tools/list')
+        assert not s.child_alive()
+        assert 'result' in s.call('tools/call', {'name': 'echo', 'arguments': {}})
+        child = psutil.Process(int(s.pidfile.read_text()))
+        assert until(lambda: status()['awake'] == 1)
+        assert status()['gateways'][0]['mode'] == 'connected'
+        request_nap('test', min_idle_seconds=0)
+        time.sleep(3)
+        assert child.is_running() and s.child_alive()
+        assert 'result' in s.call('tools/call', {'name': 'echo', 'arguments': {}})
+        assert child == psutil.Process(int(s.pidfile.read_text()))
+    finally:
+        s.close()
+    assert until(lambda: not s.child_alive())
 
 
 def test_heartbeat_nap_and_policy(session, tmp_path, monkeypatch):
