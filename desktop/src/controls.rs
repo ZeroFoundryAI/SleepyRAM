@@ -22,10 +22,50 @@ pub fn mode() -> String {
 }
 pub fn child(flag: &str) -> Result<()> {
     let exe = env::current_exe().map_err(|_| "No local executable")?;
-    background(&exe)
-        .arg(flag)
-        .spawn()
-        .map_err(|_| "Unable to open window")?;
+    // A long-lived child must not hold a caller's redirected stdout/stderr open.
+    // Windows can inherit other inheritable handles even with Stdio::null().
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::{
+        Foundation::CloseHandle,
+        System::Threading::{CreateProcessW, CREATE_NO_WINDOW, PROCESS_INFORMATION, STARTUPINFOW},
+    };
+    if !matches!(flag, "--regulator" | "--widget" | "--dashboard") {
+        return Err("Unknown background mode".into());
+    }
+    let path: Vec<u16> = exe.as_os_str().encode_wide().chain([0]).collect();
+    let mut args: Vec<u16> = [b'"' as u16]
+        .into_iter()
+        .chain(exe.as_os_str().encode_wide())
+        .chain("\" ".encode_utf16())
+        .chain(flag.encode_utf16())
+        .chain([0])
+        .collect();
+    let si = STARTUPINFOW {
+        cb: std::mem::size_of::<STARTUPINFOW>() as u32,
+        ..Default::default()
+    };
+    let mut pi = PROCESS_INFORMATION::default();
+    // SAFETY: both strings are terminated, command line is writable, and the
+    // returned handles belong to this process only when creation succeeds.
+    unsafe {
+        if CreateProcessW(
+            path.as_ptr(),
+            args.as_mut_ptr(),
+            std::ptr::null(),
+            std::ptr::null(),
+            0,
+            CREATE_NO_WINDOW,
+            std::ptr::null(),
+            std::ptr::null(),
+            &si,
+            &mut pi,
+        ) == 0
+        {
+            return Err("Unable to start background process".into());
+        }
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+    }
     Ok(())
 }
 pub fn auto(level: &str) -> Result<V> {
@@ -33,9 +73,24 @@ pub fn auto(level: &str) -> Result<V> {
         return Err("Invalid mode".into());
     }
     let folder = config()?;
-    save(&folder.join("settings.json"), &json!({"mode":level}))?;
+    let path = folder.join("settings.json");
+    let old = read(&path);
+    let requested = json!({"mode":level});
+    save(&path, &requested)?;
     if level != "off" {
-        child("--regulator")?
+        if let Err(e) = child("--regulator") {
+            if read(&path) == requested {
+                save(
+                    &path,
+                    &if old.is_object() {
+                        old
+                    } else {
+                        json!({"mode":"off"})
+                    },
+                )?;
+            }
+            return Err(e);
+        }
     }
     Ok(
         json!({"message":if level!="off"{"Auto requested. Watch the heartbeat for confirmation."}else{"Auto disabled. Waiting for the monitor to stop."}}),

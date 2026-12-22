@@ -67,3 +67,6 @@
 !/scripts/package-lock.json
 !/docs/files-v0.1.1.json
 !/docs/paired-versions.json
+!/docs/files-v0.1.2.json
+!/docs/live-gateway-checks.md
+!/scripts/check_gateway.py

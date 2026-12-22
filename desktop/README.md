@@ -10,6 +10,19 @@ Download **SleepyRAM.exe** from a trusted release and open it. That single file 
 4. Restart the agent and try one harmless request. The first compatible session learns the catalog. Later sessions can answer from the cache until a tool needs the server. Unsupported handshakes and subscriptions stay connected. A sleeping server wakes on demand.
 5. To undo, close the agent, scan again, choose **Restore** for that server, and reopen the agent. This restores its direct command and arguments. Formatting and comments can change. The backup retains the original file.
 
+## Upgrading existing Python gateways
+
+Close the agent before upgrading. Preview the eligible entries in one agent profile. Add `--yes` only after reviewing the scan. The two commands below do not launch the configured tools.
+
+```powershell
+.\SleepyRAM.exe scan --agent claude-code
+.\SleepyRAM.exe migrate --agent claude-code --all
+```
+
+Use `migrate --agent claude-code --all --yes` to apply the preview, or select one unambiguous entry with `--server NAME` in place of `--all`. Migration preserves the existing server arguments, environment, working directory, timeout, idle interval, project scope and explicit stateful flag. A profile update retains the original in the local backups directory. Restore in the UI returns to the direct server command. To undo a migration specifically, recover the old launcher from the backup while the agent is closed, preserving any later edits.
+
+The first connection can negotiate an older supported protocol. Later connections keep the selected version in the handshake. If that version or the advertised capabilities change on wake, queued calls fail before delivery and the agent must reconnect. A stateful session with a compatible cached catalog may defer startup until first use. Once started, its worker stays connected until the session ends. Keep custom multi-tool routers and persistent REPLs direct.
+
 ## Views and controls
 
 - **Server activity** shows working, idle, connected and sleeping tools. Memory here is the resident working set of managed child processes. A 15-minute hold only appears as held after the gateway acknowledges it. Nap requests skip busy, held, connected and recently used servers.

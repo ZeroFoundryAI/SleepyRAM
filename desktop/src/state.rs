@@ -35,7 +35,7 @@ pub fn alive(pid: u32) -> bool {
 fn health(live: &Value, now: f64) -> &'static str {
     match live["time"].as_f64().map(|t| now - t) {
         Some(age) if (0.0..15.0).contains(&age) && live["running"] == true => "Online",
-        Some(age) if age >= 15.0 => "Stale heartbeat",
+        Some(age) if age >= 15.0 && live["running"] == true => "Stale heartbeat",
         _ => "Offline",
     }
 }
@@ -241,6 +241,13 @@ mod tests {
             health(&json!({"running":false,"time":100}), 101.),
             "Offline"
         );
+        for age in [15., 60., 86400.] {
+            assert_eq!(
+                health(&json!({"running":false,"time":100}), 100. + age),
+                "Offline"
+            );
+            assert_eq!(health(&json!({"time":100}), 100. + age), "Offline");
+        }
         assert_eq!(fixture()["health"], "Stale heartbeat");
         assert_eq!(fixture()["mode"], "Local only");
     }

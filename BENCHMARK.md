@@ -1,4 +1,8 @@
-# SleepyRAM v0.1.1 on Windows x64
+# SleepyRAM on Windows x64
+
+See [v0.1.2 gateway checks and file measurements](docs/live-gateway-checks.md) for the new Windows build.
+
+## v0.1.1
 
 We ran the same eight-server workload again on the released executable. The harness checked every reply against the same source files used in v0.1.0. All 11,430 reads matched. The idle timer was five seconds in the test and defaults to ten minutes in the app.
 

@@ -112,12 +112,20 @@ fn eligible(e: &V, name: &str) -> &'static str {
         }
         return "";
     }
-    if args.iter().any(|s| s == "--sleepy-ram")
-        && !args.iter().any(|a| a.ends_with("sleepy_gateway.py"))
-    {
-        return "Another gateway";
-    }
-    if args.iter().any(|a| a == "--stateful") {
+    if args.iter().any(|s| s == "--sleepy-ram") {
+        if legacy(&cmd, &args, name).is_err() {
+            return "Unrecognized gateway or options";
+        }
+        // A legacy wrapper that explicitly pins its session can be migrated
+        // only because its stateful flag is carried through verbatim.
+        if args
+            .iter()
+            .take_while(|a| *a != "--")
+            .any(|a| a == "--stateful")
+        {
+            return "";
+        }
+    } else if args.iter().any(|a| a == "--stateful") {
         return "Keep stateful sessions connected";
     }
     let label = format!("{name} {cmd} {}", args.join(" ")).to_lowercase();
@@ -129,6 +137,9 @@ fn eligible(e: &V, name: &str) -> &'static str {
         "desktop-control",
         "chrome",
         "computer",
+        "sculta",
+        "node_repl",
+        "on-demand-tools",
     ]
     .iter()
     .any(|k| label.contains(k))
@@ -139,6 +150,56 @@ fn eligible(e: &V, name: &str) -> &'static str {
         return "Agent variable expansion";
     }
     ""
+}
+fn legacy<'a>(cmd: &str, args: &'a [String], name: &str) -> Result<&'a [String]> {
+    let exe = Path::new(cmd)
+        .file_stem()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .to_lowercase();
+    let bad = "Unrecognized Python gateway";
+    let i = args.iter().position(|s| s == "--sleepy-ram").ok_or(bad)?;
+    if !matches!(exe.as_str(), "python" | "python3" | "pythonw")
+        || i == 0
+        || Path::new(&args[i - 1]).file_name().and_then(|x| x.to_str()) != Some("sleepy_gateway.py")
+        || args[..i - 1]
+            .iter()
+            .any(|s| !matches!(s.as_str(), "-E" | "-B" | "-I" | "-u"))
+    {
+        return Err(bad.into());
+    }
+    let gateway = &args[i..];
+    let end = gateway.iter().position(|s| s == "--").ok_or(bad)?;
+    if gateway.get(end + 1).is_none_or(|x| x.trim().is_empty()) {
+        return Err(bad.into());
+    }
+    let mut flags = gateway[1..end].iter();
+    let mut seen = HashSet::new();
+    while let Some(flag) = flags.next() {
+        if !seen.insert(flag.as_str()) {
+            return Err(bad.into());
+        }
+        if flag == "--stateful" {
+            continue;
+        }
+        let v = flags.next().ok_or(bad)?;
+        if v.is_empty() || v.starts_with("--") {
+            return Err(bad.into());
+        }
+        match flag.as_str() {
+            "--client" | "--scope" => {}
+            "--name" if v == name => {}
+            "--idle" | "--startup"
+                if v.parse::<u64>().is_ok_and(|n| {
+                    (1..=if flag == "--idle" { 86400 } else { 3600 }).contains(&n)
+                }) => {}
+            _ => return Err(bad.into()),
+        }
+    }
+    if !seen.contains("--name") {
+        return Err(bad.into());
+    }
+    Ok(gateway)
 }
 fn inspect_file(path: &Path, agent: &str, fmt: &str, groups: &[String], text: &str) -> Vec<Item> {
     let mut entries = vec![];
@@ -348,6 +409,139 @@ fn render(text: &str, x: &Item, new: &V) -> Result<String> {
     }
     Ok(format!("{bom}{bytes}"))
 }
+fn install(base: &Path) -> Result<PathBuf> {
+    let bytes = fs::read(env::current_exe().map_err(|_| "Missing executable")?)
+        .map_err(|_| "Cannot read executable")?;
+    let target = base
+        .join("bin")
+        .join(format!("SleepyRAM-{}.exe", &hash(&bytes)[..16]));
+    validate(&target)?;
+    if !target.exists() {
+        replace(&target, &bytes).map_err(|_| "Cannot install per-user executable")?
+    }
+    if fs::read(&target).ok().as_deref() != Some(bytes.as_slice()) {
+        return Err("Installed file does not match this build".into());
+    }
+    Ok(target)
+}
+fn commit_settings(x: &Item, base: &Path, text: &str, rendered: &str) -> Result<()> {
+    use std::{io::Write, os::windows::ffi::OsStrExt};
+    use windows_sys::Win32::Storage::FileSystem::ReplaceFileW;
+    let backup = base.join("backups").join(format!(
+        "{}-{}-{}.bak",
+        x.agent,
+        now().to_bits(),
+        &x.token[..12]
+    ));
+    let stage = backup.with_extension("staging");
+    validate(&backup)?;
+    fs::create_dir_all(backup.parent().unwrap()).map_err(|_| "Cannot create backup folder")?;
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&stage)
+        .map_err(|_| "Cannot stage settings")?;
+    let staged = file
+        .write_all(rendered.as_bytes())
+        .and_then(|_| file.sync_all());
+    drop(file);
+    let mut cleanup = true;
+    let result = (|| -> Result<()> {
+        staged.map_err(|_| "Unable to write settings")?;
+        if backup.exists() || fs::read(&x.file).ok().as_deref() != Some(text.as_bytes()) {
+            return Err("Settings changed. Scan again.".into());
+        }
+        let wide = |p: &Path| p.as_os_str().encode_wide().chain([0]).collect::<Vec<_>>();
+        let dest = wide(&x.file);
+        let src = wide(&stage);
+        let bak = wide(&backup);
+        // Preserve the original security descriptor. Never ignore ACL merge errors.
+        // SAFETY: all three UTF-16 buffers remain alive until the call returns.
+        if unsafe {
+            ReplaceFileW(
+                dest.as_ptr(),
+                src.as_ptr(),
+                bak.as_ptr(),
+                0,
+                std::ptr::null(),
+                std::ptr::null(),
+            )
+        } == 0
+        {
+            cleanup = x.file.exists();
+            return Err("Cannot safely update settings. Check the original and backup.".into());
+        }
+        cleanup = false;
+        if fs::read(&backup).ok().as_deref() != Some(text.as_bytes())
+            || fs::read(&x.file).ok().as_deref() != Some(rendered.as_bytes())
+        {
+            return Err("Settings changed during save. Check the retained backup.".into());
+        }
+        Ok(())
+    })();
+    if cleanup {
+        let _ = fs::remove_file(stage);
+    }
+    result
+}
+fn migrate_entry(x: &Item, text: &str, target: &Path) -> Result<String> {
+    let args = legacy(&x.cmd, &x.args, x.keys.last().unwrap())?;
+    let flags = &args[..args.iter().position(|s| s == "--").unwrap()];
+    if flags
+        .windows(2)
+        .any(|a| a[0] == "--client" && a[1] != x.agent)
+        || (x.keys.len() > 2 && !flags.iter().any(|a| a == "--scope"))
+    {
+        return Err("Client or project scope mismatch".into());
+    }
+    let doc = parse(text, &x.fmt).ok_or("Invalid settings")?;
+    let entry = at(&doc, &x.keys).ok_or("Missing entry")?;
+    let desired = modified(entry, &target.to_string_lossy(), args);
+    render(text, x, &desired)
+}
+pub fn migrate_all(agent: &str, confirm: bool) -> Result<V> {
+    let base = root()?;
+    fs::create_dir_all(&base).map_err(|_| "Local folder unavailable")?;
+    let lock = fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(base.join("desktop-write.lock"))
+        .map_err(|_| "Cannot lock settings")?;
+    lock.try_lock().map_err(|_| "Another change is running")?;
+    let entries: Vec<_> = scan()
+        .into_iter()
+        .filter(|x| x.agent == agent && x.mode == "migrate" && x.reason.is_empty())
+        .collect();
+    let Some(first) = entries.first() else {
+        return Ok(json!({"count":0,"saved":false}));
+    };
+    let text = fs::read_to_string(&first.file).map_err(|_| "Cannot read settings")?;
+    let target = if confirm {
+        install(&base)?
+    } else {
+        base.join("bin/SleepyRAM-preview.exe")
+    };
+    let mut rendered = text.clone();
+    for entry in &entries {
+        if entry.file != first.file
+            || entry.token
+                != hash(format!(
+                    "{}|{}|{}",
+                    entry.file.display(),
+                    json!(entry.keys),
+                    hash(&text)
+                ))
+        {
+            return Err("Expected a single unchanged profile. Scan again.".into());
+        }
+        rendered = migrate_entry(entry, &rendered, &target)?;
+    }
+    if confirm {
+        commit_settings(first, &base, &text, &rendered)?
+    }
+    Ok(json!({"count":entries.len(),"saved":confirm}))
+}
 pub fn apply(token: &str, idle: u64) -> Result<V> {
     let base = root()?;
     fs::create_dir_all(&base).map_err(|_| "Cannot create local folder")?;
@@ -375,6 +569,13 @@ pub fn apply(token: &str, idle: u64) -> Result<V> {
     {
         return Err("Settings changed. Scan again.".into());
     }
+    if x.mode == "migrate" {
+        let rendered = migrate_entry(&x, &text, &install(&base)?)?;
+        commit_settings(&x, &base, &text, &rendered)?;
+        return Ok(
+            json!({"message":"Migrated with original options and local backup. New connections use Rust.","servers":list()}),
+        );
+    }
     let doc = parse(&text, &x.fmt).ok_or("Invalid agent settings")?;
     let original = at(&doc, &x.keys).ok_or("Missing server")?;
     let (cmd, args) = if x.mode == "direct" {
@@ -394,18 +595,7 @@ pub fn apply(token: &str, idle: u64) -> Result<V> {
         modified(original, &cmd, &args)
     } else {
         // A stable per-user copy keeps agent launchers valid after Downloads is cleaned.
-        let bytes = fs::read(env::current_exe().map_err(|_| "Missing executable")?)
-            .map_err(|_| "Cannot read executable")?;
-        let target = base
-            .join("bin")
-            .join(format!("SleepyRAM-{}.exe", &hash(&bytes)[..16]));
-        validate(&target)?;
-        if !target.exists() {
-            replace(&target, &bytes).map_err(|_| "Cannot install the per-user executable")?;
-        }
-        if fs::read(&target).ok().as_deref() != Some(bytes.as_slice()) {
-            return Err("Installed file does not match this build".into());
-        }
+        let target = install(&base)?;
         let mut argv = vec![
             "--sleepy-ram".into(),
             "--client".into(),
@@ -423,19 +613,7 @@ pub fn apply(token: &str, idle: u64) -> Result<V> {
         modified(original, &target.to_string_lossy(), &argv)
     };
     let rendered = render(&text, &x, &desired)?;
-    let backup = base.join("backups").join(format!(
-        "{}-{}-{}.bak",
-        x.agent,
-        now().to_bits(),
-        &token[..12]
-    ));
-    validate(&backup)?;
-    replace(&backup, text.as_bytes()).map_err(|_| "Cannot back up settings")?;
-    if fs::read(&x.file).ok().as_deref() != Some(text.as_bytes()) {
-        return Err("Another program edited this file. Scan again.".into());
-    }
-    replace(&x.file, rendered.as_bytes())
-        .map_err(|_| "Cannot save settings. Close the agent and retry.")?;
+    commit_settings(&x, &base, &text, &rendered)?;
     Ok(
         json!({"message":"Saved with a local backup. Restart the agent to load the change.","servers":list()}),
     )

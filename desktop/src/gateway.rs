@@ -143,8 +143,29 @@ fn method(v: &V) -> &str {
 fn proto(v: &V) -> &str {
     v["params"]["protocolVersion"].as_str().unwrap_or("")
 }
+// An offer can negotiate down. Keep the real reply keyed by the offer and
+// require the same selection on wake before forwarding any queued calls.
+fn negotiated(offer: &str, result: &V) -> bool {
+    result["protocolVersion"].as_str().is_some_and(|selected| {
+        PROTOS.contains(&offer) && PROTOS.contains(&selected) && selected <= offer
+    })
+}
 fn request(id: &str, m: &str, p: V) -> V {
     json!({"id":id,"method":m,"params":p,"jsonrpc":"2.0"})
+}
+#[test]
+fn protocol_selection_is_bounded() {
+    for requested in PROTOS {
+        for selected in PROTOS {
+            assert_eq!(
+                negotiated(requested, &json!({"protocolVersion":selected})),
+                selected <= requested
+            );
+        }
+    }
+    assert!(!negotiated("unknown", &json!({"protocolVersion":VERSION})));
+    assert!(!negotiated(VERSION, &json!({"protocolVersion":"unknown"})));
+    assert!(!negotiated(VERSION, &V::Null));
 }
 fn catalog_hello(r: &V) -> V {
     let ok = r["capabilities"].as_object().is_some_and(|c| {
@@ -295,9 +316,8 @@ impl Gateway {
         let m = method(&v);
         if self.hello.is_none() {
             let p = proto(&v);
-            self.direct = self.stateful
-                || m != "initialize"
-                || !PROTOS.contains(&p)
+            self.direct = m != "initialize"
+                || !negotiated(p, &self.cat["handshakes"][p])
                 || self.cat["handshakes"][p]["cacheable"] != true
                 || !self.cat["tools"].is_array();
             self.hello = Some(v.clone());
@@ -446,10 +466,10 @@ impl Gateway {
         let r = &v["result"];
         if !self.direct && self.starting.is_some() && v["id"] == "sleepy:init" {
             let p = proto(self.hello.as_ref().unwrap()).to_string();
-            if !r.is_object()
-                || r["protocolVersion"] != p
+            if !negotiated(&p, r)
                 || (!self.refresh
-                    && self.cat["handshakes"][&p]["protocolVersion"] != r["protocolVersion"])
+                    && (self.cat["handshakes"][&p]["protocolVersion"] != r["protocolVersion"]
+                        || self.cat["handshakes"][&p]["capabilities"] != r["capabilities"]))
             {
                 if let Some(h) = self.cat["handshakes"].as_object_mut() {
                     h.remove(&p);
@@ -513,8 +533,10 @@ impl Gateway {
             if r.is_object() {
                 if op == "initialize" && self.direct {
                     let p = proto(self.hello.as_ref().unwrap());
-                    if PROTOS.contains(&p) && r["protocolVersion"] == p {
+                    if negotiated(p, r) {
                         self.cat["handshakes"][p] = catalog_hello(r)
+                    } else if let Some(records) = self.cat["handshakes"].as_object_mut() {
+                        records.remove(p);
                     }
                 }
                 if LISTS.iter().any(|l| l.0 == op) && q["cursor"].is_null() {
@@ -746,7 +768,7 @@ pub fn run(args: &[String]) -> Result<()> {
                 if refresh {
                     return Err("Server closed during discovery".into());
                 }
-                if g.direct {
+                if g.direct || g.stateful || !g.subscriptions.is_empty() {
                     break;
                 }
                 for q in g.pending.values().chain(g.queued.iter().map(|(v, _)| v)) {

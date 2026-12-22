@@ -150,3 +150,49 @@ fn single_file_setup_and_restore() {
     assert_eq!(status["health"], "Offline");
     run(home, &["focus", "off"], true);
 }
+
+#[test]
+fn migration_preserves_scopes_and_protection_and_fails_closed() {
+    let dir = Profile(std::env::temp_dir().join(
+        format!("SleepyRAM-QA-{}",SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()),
+    ));
+    let home = &dir.0;
+    fs::create_dir(home).unwrap();
+    let file = home.join(".claude.json");
+    let tool = |scope: &str| json!({"type":"stdio","command":"python.exe","env":{"LOCAL":"unchanged"},"cwd":"safe folder","args":["-E","-B","sleepy_gateway.py","--sleepy-ram","--name","browser","--client","claude-code","--stateful","--scope",scope,"--idle","900","--startup","45","--","node.exe","server.js","--","--name"]});
+    let mut original = json!({"projects":{"one":{"hasTrustDialogAccepted":true,"mcpServers":{"browser":tool("first")}},"two":{"hasTrustDialogAccepted":true,"mcpServers":{"browser":tool("second")}},"other":{"hasTrustDialogAccepted":false,"mcpServers":{"browser":tool("third")}}},"mcpServers":{"remote":{"url":"https://example.invalid"},"node_repl":{"command":"node_repl.exe"},"sculta":{"command":"node","args":["sculta-mcp.mjs"]}}});
+    let args = ["migrate", "--agent", "claude-code", "--all", "--yes"];
+    let mut bad = original.clone();
+    bad["projects"]["two"]["mcpServers"]["browser"]["args"][7] = json!("different-client");
+    fs::write(&file, bad.to_string()).unwrap();
+    run(home, &args, false);
+    assert_eq!(fs::read_to_string(&file).unwrap(), bad.to_string());
+    let before = original.to_string();
+    fs::write(&file, &before).unwrap();
+    let plan = run(home, &args[..4], true);
+    assert_eq!(plan, json!({"count":2,"saved":false}));
+    assert_eq!(fs::read_to_string(&file).unwrap(), before);
+    assert_eq!(run(home, &args, true)["count"], 2);
+    let actual: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+    for key in ["one", "two"] {
+        let updated = &actual["projects"][key]["mcpServers"]["browser"];
+        assert!(Path::new(updated["command"].as_str().unwrap()).is_file());
+        let expected = &mut original["projects"][key]["mcpServers"]["browser"];
+        expected["command"] = updated["command"].clone();
+        expected["args"].as_array_mut().unwrap().drain(..3);
+    }
+    assert_eq!(actual, original);
+    let backups: Vec<_> = home.join("SleepyRAM/backups").read_dir().unwrap().collect();
+    assert_eq!(backups.len(), 1);
+    assert_eq!(
+        fs::read_to_string(backups[0].as_ref().unwrap().path()).unwrap(),
+        before
+    );
+    assert_eq!(run(home, &args, true)["count"], 0);
+    assert!(run(home, &["scan", "--agent", "claude-code"], true)
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|r| r["mode"] == "direct")
+        .all(|r| r["reason"] != ""));
+}

@@ -38,6 +38,10 @@ fn command(args: &[String]) -> runtime::Result<serde_json::Value> {
       "refresh"=>setup::refresh(flag("--agent").ok_or("Specify --agent")?,flag("--server").ok_or("Specify --server")?,args.iter().any(|a|a=="--yes")),
       "nap" if flag("--min-idle").is_some()=>runtime::nap(flag("--min-idle").unwrap().parse().map_err(|_|"Invalid time")?),
       "status"=>Ok(state::snapshot()),
+      "migrate" if args.iter().any(|s|s=="--all")=>{
+        if flag("--server").is_some() || flag("--idle").is_some(){return Err("Bulk migration preserves all original options".into())}
+        setup::migrate_all(flag("--agent").ok_or("Specify --agent")?,args.iter().any(|s|s=="--yes"))
+      }
       "apply"|"restore"|"migrate"=>{
         let agent=flag("--agent").ok_or("Specify --agent")?;
         let server=flag("--server").ok_or("Specify --server")?;
