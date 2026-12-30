@@ -50,6 +50,53 @@ fn run(home: &Path, args: &[&str], ok: bool) -> Value {
     }
 }
 #[test]
+fn history_is_opt_in_and_startup_respects_off_and_codex_modes() {
+    let id = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+    let dir = Profile(std::env::temp_dir().join(format!("SleepyRAM-QA-start-{id}")));
+    let home = &dir.0;
+    let control = home.join("SleepyRAM/control");
+    fs::create_dir_all(&control).unwrap();
+    assert_eq!(run(home, &["history"], true)["enabled"], false);
+    assert_eq!(run(home, &["history","on"], true)["enabled"], true);
+    assert_eq!(run(home, &["status"], true)["history_enabled"], true);
+    for mode in ["off", "codex"] {
+        let settings = control.join("settings.json");
+        let expected = json!({"mode":mode}).to_string();
+        fs::write(&settings, &expected).unwrap();
+        let result = Command::new(env!("CARGO_BIN_EXE_SleepyRAM"))
+            .env("USERPROFILE", home)
+            .env("LOCALAPPDATA", home)
+            .env("SLEEPY_RAM_HOME",home.join("SleepyRAM"))
+            .arg("--resume-local").output().unwrap();
+        assert!(result.status.success() && result.stdout.is_empty());
+        assert!(!control.join("live.json").exists());
+        assert_eq!(fs::read_to_string(settings).unwrap(), expected);
+    }
+    assert_eq!(run(home, &["history","off"], true)["enabled"], false);
+    assert!(!control.join("history").exists());
+}
+#[test]
+fn expired_status_is_skipped_and_reused_path_is_seen_again() {
+    let id = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+    let dir = Profile(std::env::temp_dir().join(format!("SleepyRAM-QA-beat-{id}")));
+    let beats = dir.0.join("SleepyRAM/gateways");
+    fs::create_dir_all(&beats).unwrap();
+    let pid = std::process::id();
+    let file = beats.join(format!("{pid}.json"));
+    fs::write(&file, "{").unwrap();
+    assert_eq!(run(&dir.0, &["status"], true)["warning"], true);
+    let old = SystemTime::now() - std::time::Duration::from_secs(90);
+    fs::File::options().write(true).open(&file).unwrap().set_modified(old).unwrap();
+    let snapshot = run(&dir.0, &["status"], true);
+    assert_eq!(snapshot["warning"], false);
+    assert_eq!(snapshot["rows"], json!([]));
+    assert_eq!(fs::read_to_string(&file).unwrap(), "{");
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs_f64();
+    let beat = json!({"server":"Files","state":"asleep","gateway_pid":pid,"updated_at":now});
+    fs::write(&file, beat.to_string()).unwrap();
+    assert_eq!(run(&dir.0, &["status"], true)["rows"][0]["server"], "Files");
+}
+#[test]
 fn single_file_setup_and_restore() {
     let dir = Profile(std::env::temp_dir().join(
         format!("SleepyRAM-QA-{}",SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()),

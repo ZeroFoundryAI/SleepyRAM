@@ -1,0 +1,82 @@
+{
+  "instances": 54,
+  "idle_seconds": 20,
+  "max_concurrency": 6,
+  "sha256": "c277d848fd0595beb624068d1bfb1ec78b43a0d74806f451eb3b719082738fcb",
+  "filesystem": "2.5.0",
+  "node": "v24.14.1",
+  "packages": [
+    "winit-0.30.13",
+    "egui-0.31.1",
+    "image-0.25.10",
+    "serde_json-1.0.150",
+    "epaint-0.31.1",
+    "syn-2.0.117",
+    "png-0.18.1",
+    "image-webp-0.2.5"
+  ],
+  "corpus": "13faddcd677c4a94833b87c2bb3ee0764b549d243a744bbbdda81d82642bd6d1",
+  "source_files": 361,
+  "rows": [
+    {
+      "servers_after_wake": 54,
+      "pair": 1,
+      "managed": false,
+      "all_active": {
+        "private_mib": 5907.453125,
+        "servers": 54
+      },
+      "all_active_s": 0.6232083000068087,
+      "under_load": [
+        {
+          "private_mib": 4081.4765625,
+          "servers": 54
+        },
+        {
+          "private_mib": 4082.140625,
+          "servers": 54
+        },
+        {
+          "private_mib": 4081.58984375,
+          "servers": 54
+        }
+      ],
+      "median_mib": 4081.58984375,
+      "one_active_reads": 2500,
+      "bytes_read": 22424747,
+      "active_s": 25.016701899992768,
+      "remaining_wake_s": 0.03591360000427812,
+      "verified": 3471
+    },
+    {
+      "servers_after_wake": 54,
+      "pair": 1,
+      "managed": true,
+      "all_active": {
+        "private_mib": 5575.53125,
+        "servers": 54
+      },
+      "all_active_s": 0.7320615000062389,
+      "under_load": [
+        {
+          "private_mib": 245.85546875,
+          "servers": 1
+        },
+        {
+          "private_mib": 249.6875,
+          "servers": 1
+        },
+        {
+          "private_mib": 247.3515625,
+          "servers": 1
+        }
+      ],
+      "median_mib": 247.3515625,
+      "one_active_reads": 2500,
+      "bytes_read": 22424747,
+      "active_s": 24.955338899992057,
+      "remaining_wake_s": 6.883328800002346,
+      "verified": 3471
+    }
+  ]
+}

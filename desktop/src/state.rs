@@ -39,11 +39,21 @@ fn health(live: &Value, now: f64) -> &'static str {
         _ => "Offline",
     }
 }
+const HEARTBEAT_TTL: f64 = 20.0;
+
+// On Windows the directory listing already includes the write time. Skip old
+// heartbeats without opening them, but keep the JSON timestamp and PID checks
+// authoritative for recent files. Never delete a file a gateway may reuse.
+fn expired_file(modified: Option<SystemTime>, now: f64) -> bool {
+    modified
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .is_some_and(|t| now - t.as_secs_f64() > HEARTBEAT_TTL + 5.0)
+}
 fn row(g: &Value, now: f64, exists: impl FnOnce(u32) -> bool) -> Option<Value> {
     let pid = u32::try_from(g["gateway_pid"].as_u64()?).ok()?;
     let age = now - g["updated_at"].as_f64()?;
     let state = g["state"].as_str()?;
-    if !(-5.0..=20.0).contains(&age)
+    if !(-5.0..=HEARTBEAT_TTL).contains(&age)
         || !matches!(state, "awake" | "busy" | "asleep")
         || !exists(pid)
     {
@@ -171,6 +181,10 @@ pub fn snapshot() -> Value {
                 for entry in entries.flatten() {
                     let p = entry.path();
                     if p.extension().is_some_and(|s| s == "json") {
+                        let modified = entry.metadata().and_then(|m| m.modified()).ok();
+                        if expired_file(modified, now) {
+                            continue;
+                        }
                         if let Some(g) = read(&p) {
                             if let Some(v) = row(&g, now, alive) {
                                 rows.push(v)
@@ -192,7 +206,7 @@ pub fn snapshot() -> Value {
     let free = unsafe {
         (GlobalMemoryStatusEx(&mut ram) != 0).then_some(ram.ullAvailPhys as f64 / 1073741824.)
     };
-    json!({"rows":rows,"view":crate::controls::launch_view(),"mode":mode,"health":status,"live":if status=="Online"{live.clone()}else{Value::Null},"protected":status=="Online"&&live["protected"]==true,"focus":selected,"total":ram.ullTotalPhys as f64/1073741824.,"free":free,"warning":warning,"demo":false})
+    json!({"rows":rows,"view":crate::controls::launch_view(),"mode":mode,"health":status,"live":if status=="Online"{live.clone()}else{Value::Null},"protected":status=="Online"&&live["protected"]==true,"focus":selected,"total":ram.ullTotalPhys as f64/1073741824.,"free":free,"warning":warning,"demo":false,"history_enabled":get("history.json")["enabled"]==true})
 }
 pub fn fixture() -> Value {
     let mut rows = vec![];
@@ -261,6 +275,15 @@ mod tests {
         assert_eq!(v["rows"][0]["trace"], json!([[58, 2], [0, 2]]));
         h.observe(&mut v, 122);
         assert_eq!(v["rows"][0]["trace"], json!([[0, 2]]));
+    }
+    #[test]
+    fn stale_file_filter_preserves_recent_and_uncertain_entries() {
+        let modified = Some(UNIX_EPOCH + std::time::Duration::from_secs(100));
+        assert!(expired_file(modified, 126.0));
+        for now in [90.0, 100.0, 120.0, 125.0] {
+            assert!(!expired_file(modified, now));
+        }
+        assert!(!expired_file(None, 999.0));
     }
     #[test]
     fn gateway_contract() {

@@ -6,6 +6,7 @@ mod compare;
 mod controls;
 mod desktop;
 mod gateway;
+mod history;
 mod host;
 mod priority;
 mod queue;
@@ -19,7 +20,10 @@ fn command(args: &[String]) -> runtime::Result<serde_json::Value> {
     let flag = |f: &str| args.windows(2).find(|a| a[0] == f).map(|a| a[1].as_str());
     let cmd = args[0].as_str();
     match cmd{
+      "--version" | "-V"=>Ok(json!(env!("CARGO_PKG_VERSION"))),
       "--regulator"=>controls::monitor().map(|_|json!(null)),
+      "--resume-local" if args.len()==1=>if controls::mode()=="local" {controls::monitor().map(|_|json!(null))} else {Ok(json!(null))},
+      "history" if args.len()<=2=>history::setting(args.get(1).map(String::as_str).unwrap_or("status")),
       "plan" if args.get(1).is_some_and(|s|!s.starts_with('-'))=>queue::plan(&args[1],args.iter().any(|a|a=="--apply")),
       "scan"|"plan"|"show"=>Ok(serde_json::Value::Array(setup::list().as_array().unwrap().iter().filter(|v|flag("--agent").is_none_or(|x|v["agent"]==x)&&flag("--server").is_none_or(|x|v["server"]==x)).cloned().collect())),
       "agents"=>Ok(serde_json::from_str(include_str!("agents.json")).unwrap()),
@@ -54,7 +58,7 @@ fn command(args: &[String]) -> runtime::Result<serde_json::Value> {
       }
       "policy"=>runtime::set_priority(args.get(1).ok_or("Missing priority")?,false).map(|_|json!("Saved")),
       "auto"|"focus"|"hold"|"release"|"nap"=>controls::execute(&args.join(":")),
-      "--help"|"-h"=>Ok(json!("SleepyRAM [--grid | --widget] [--demo] | worker-pool --workers N --tools NAME[,NAME] -- EXE [ARGS] | agents | scan | status | advice-mcp | mcp [--allow-unload] | capacity | measure | audit DIR | compare | /sleepyram [--threads N --ram MiB --vram MiB] (alias: advise) | refresh --agent ID --server NAME --yes |  plan FILE [--apply] | apply/restore/migrate --agent ID --server NAME [--idle 600] --yes | auto local/codex/off | focus manual/window/game/off | policy normal/below_normal/idle | nap | hold/release PID")),
+      "--help"|"-h"=>Ok(json!("SleepyRAM [--grid | --widget] [--demo] | worker-pool --workers N --tools NAME[,NAME] -- EXE [ARGS] | agents | scan | status | advice-mcp | mcp [--allow-unload] | capacity | measure | audit DIR | compare | /sleepyram [--threads N --ram MiB --vram MiB] (alias: advise) | refresh --agent ID --server NAME --yes |  plan FILE [--apply] | apply/restore/migrate --agent ID --server NAME [--idle 600] --yes | auto local/codex/off | history on/off/status | --resume-local | focus manual/window/game/off | policy normal/below_normal/idle | nap | hold/release PID")),
       _=>Err("Unknown option. Use --help.".into())
     }
 }

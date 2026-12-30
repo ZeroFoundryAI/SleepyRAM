@@ -1,5 +1,7 @@
 # What stays on your PC
 
+Local Auto history is off by default. When enabled, it records UTC time, sample counts, minimum available memory, peak CPU percentage, counts of protected and low-memory samples, nap requests, peak number of priority adjustments and gateway counts by state. Missing readings stay blank. The rotating weekday CSV files in `control/history` contain no program or tool names, process IDs, paths, prompts or arguments. They stay on the PC. Turning logging off stops future recording and retains earlier files.
+
 SleepyRAM runs locally. Scanning reads known agent settings. It does not start the servers it finds. When you approve a connection it saves a backup, installs a copy of the executable in local app data and edits the server entry. The agent launches the gateway on its next start. Refreshing a tool catalog runs the server you selected.
 
 Settings, backups, cached tool descriptions and status files stay under `%LOCALAPPDATA%\SleepyRAM` or an existing `PCGuvnah\sleepy` directory. A backup can contain credentials. Keep this directory private. Restore connected servers before removing the installed files.

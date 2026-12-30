@@ -50,3 +50,13 @@ Use the v0.1.2 executable and the same setup above. This test starts 54 separate
 ```
 
 See the [method](../BENCHMARK.md) and [raw results](../docs/files-54-v0.1.2.json). The 54-instance harness uses a 20-second idle timer, cycles eight source trees and caps concurrency at six. The `remaining_wake_s` field measures the whole returning group.
+## v0.1.3 checks
+
+Use the tools above and keep each Windows build in a separate folder. Run these commands from the repository root. The history check uses only Python's standard library and a temporary profile. Allow about 75 seconds for the second CSV row and the restart checks.
+
+```powershell
+python -B scripts/check_history.py .\v013\SleepyRAM.exe
+python -B scripts/check_gateway.py .\v013\SleepyRAM.exe
+.venv\Scripts\python.exe scripts/benchmark_files.py --exe .\v013\SleepyRAM.exe --compare-exe .\v012\SleepyRAM.exe --out paired-8.json --pairs 3 --servers 8
+.venv\Scripts\python.exe scripts/benchmark_files.py --exe .\v013\SleepyRAM.exe --out scale-54.json --pairs 1 --servers 54
+```

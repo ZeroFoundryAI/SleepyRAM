@@ -1282,9 +1282,13 @@ impl App {
                     ui.add_space(15.);
                 }
             });
-            ui.label(
-                "A saved preference can outlast a heartbeat. Gateways work independently of Auto.",
-            );
+            if self.data["live"].is_object()
+                && self.data["live"]["version"].as_str() != Some(env!("CARGO_PKG_VERSION"))
+            {
+                ui.colored_label(SUN, "An older controller is running. Stop Auto, wait for Offline, then start it here.");
+            } else {
+                ui.label(concat!("SleepyRAM ", env!("CARGO_PKG_VERSION"), "   ·   Gateways work independently of Auto."));
+            }
             ui.separator();
             label(ui, "Open SleepyRAM in");
             let view = self.data["view"].as_str().unwrap_or("wide").to_owned();
@@ -1317,6 +1321,29 @@ impl App {
                             self.run(op, &ctx)
                         }
                     }
+                }
+            });
+            ui.horizontal_wrapped(|ui| {
+                let enabled = self.data["history_enabled"] == true;
+                let (name, op) = if enabled {
+                    ("Stop logging", "history:off")
+                } else {
+                    ("Enable logging", "history:on")
+                };
+                if ui.add_enabled(ready, Button::new(name)).clicked() {
+                    self.run(op, &ctx)
+                }
+                if ui.add_enabled(ready, Button::new("Open logs")).clicked() {
+                    self.run("open-history", &ctx)
+                }
+                if self.data["live"]["log_error"] == true {
+                    ui.colored_label(SUN, "Could not write the local performance log.");
+                } else if self.data["live"]["logging"] == true {
+                    ui.label("Local totals every minute. Seven rotating daily files.");
+                } else if enabled {
+                    ui.label("Logging is ready. Start Local Auto to record.");
+                } else {
+                    ui.label("Optional local history. No app or tool names.");
                 }
             });
             label(ui, "Protect your work");

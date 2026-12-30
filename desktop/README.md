@@ -2,6 +2,12 @@
 
 Download **SleepyRAM.exe** from a trusted release and open it. That single file contains the Rust gateway, setup, local controller, job queue, dashboard and widget. The native Rust interface uses egui and a software renderer with Windows GDI, with embedded artwork, fonts and numeric evidence. SleepyRAM does not need Python, Git, Node or Rust on the user's PC. Keep the runtimes required by your own tools.
 
+## Local Auto and history
+
+Choose **Controls**, then **Start local** to turn on the controller. **Enable logging** records local totals about once a minute. **Open logs** shows the rotating CSV files. **Stop logging** keeps the controller running and preserves existing files. Auto and history both start off on a new PC.
+
+For optional sign-in launch, open `shell:startup` from **Win + R** and add a shortcut to the saved EXE with `--resume-local` after the quoted executable path. This resumes only saved Local Auto. **Stop Auto** prevents sign-in launch. Remove the shortcut to disable automatic launch independently.
+
 ## First connection
 
 1. Set up a local MCP server in your agent. Choose a stateless tool you trust to restart. Keep browser sessions, remote endpoints, untrusted projects and persistent jobs direct.

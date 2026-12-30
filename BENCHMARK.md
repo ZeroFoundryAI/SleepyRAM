@@ -2,6 +2,16 @@
 
 For the wider system measurements, see [Windows activity, simultaneous tool use, state retention, queue cost and resource controls](docs/workstation.md). The file tests below measure a single workload.
 
+## v0.1.3
+
+**Status checks.** We replayed the ages of 74 expired heartbeat files alongside one live test record. Across 31 alternating pairs after two warm-ups, median command time including process startup fell from 56.44 ms to 31.03 ms. Both builds showed only the live row. This measures one Windows PC with stale records. [Timings](docs/status-v0.1.3.json)
+
+**Eight servers.** Three pairs compared the managed builds on the same file reads. With one busy server and seven asleep, median private memory was 170.39 MiB on v0.1.2 and 170.21 MiB on v0.1.3. The seven returned in 0.86 s and 0.85 s respectively. All 6,858 reads matched. These differences are small compared with the variation between runs. [Paired results](docs/paired-v0.1.3.json)
+
+**54 servers.** In one additional direct versus managed pair, private memory with one busy server measured 4,081.59 MiB direct and 247.35 MiB with v0.1.3. The 53 returning servers took 36 ms when already running and 6.88 s after sleep, with up to six simultaneous requests. All 6,942 reads matched. This single run checks that the earlier behavior still works. The three-pair benchmark below remains the basis for the published savings figure. [Raw results](docs/files-54-v0.1.3.json)
+
+These runs measure the server process trees on one PC. They exclude the dashboard and Local Auto. Your savings depend on how many restartable tools actually sit idle. [Repeat the tests](scripts/README.md#v013-checks)
+
 ## v0.1.2
 
 ### One server reading, the rest idle

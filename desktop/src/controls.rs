@@ -154,12 +154,18 @@ pub fn monitor() -> Result<()> {
     let mut use_pct = 0;
     let mut category = "other";
     let mut failed = 0;
+    let mut log = crate::history::Minute::default();
+    let mut logging = false;
     loop {
         let clock = now();
-        let slow = clock - last_poll >= 1.;
+        // A clock correction must not suspend preference checks or logging.
+        let slow = clock < last_poll || clock - last_poll >= 1.;
         if slow {
             pref = mode();
             if !matches!(pref.as_str(), "local" | "codex") {
+                if logging && crate::history::enabled(&dir) {
+                    log.flush(&dir, clock);
+                }
                 break;
             }
             focus = read(&dir.join("focus.json"));
@@ -219,9 +225,18 @@ pub fn monitor() -> Result<()> {
         );
         if slow {
             let (free, _) = available();
-            use_pct = cpu.sample().unwrap_or(0);
-            if pressure.update(free, if game { 4096 } else { 2048 }, clock) {
-                let _ = nap(60);
+            let measured = cpu.sample();
+            use_pct = measured.unwrap_or(0);
+            let requested = pressure.update(free, if game { 4096 } else { 2048 }, clock)
+                && nap(60).is_ok();
+            logging = pref == "local" && crate::history::enabled(&dir);
+            if logging {
+                log.observe(free, measured, protected, pressure.active, requested, changed);
+                if clock < log.last || clock - log.last >= 60.0 {
+                    log.flush(&dir, clock);
+                }
+            } else {
+                log = crate::history::Minute::default();
             }
             if let Ok(true) = rx.try_recv() {
                 hint = clock + 60.;
@@ -268,7 +283,8 @@ pub fn monitor() -> Result<()> {
         }
         if let Err(error) = save(
             &dir.join("live.json"),
-            &json!({"running":true,"mode":pref,"time":clock,"controller_pid":pid,"protected":protected,"category":if game{"game"}else{category},"adjusted":changed,"frames":frame,"pressure":pressure.active,"cpu":use_pct,"last_nap":pressure.last}),
+            &json!({"running":true,"mode":pref,"time":clock,"controller_pid":pid,"protected":protected,"category":if game{"game"}else{category},"adjusted":changed,"frames":frame,"pressure":pressure.active,"cpu":use_pct,"last_nap":pressure.last,
+                "version":env!("CARGO_PKG_VERSION"),"logging":logging,"log_error":log.error,"log_time":if logging && !log.error {Some(log.last)} else {None}}),
         ) {
             failed += 1;
             if failed >= 5 {
@@ -392,6 +408,20 @@ pub fn execute(op: &str) -> Result<V> {
             Ok(json!({"message":"Dashboard opened."}))
         }
         "auto" => auto(arg),
+        "history" => crate::history::setting(arg),
+        "open-history" => {
+            let path = config()?.join("history");
+            validate(&path)?;
+            if !path.is_dir() {
+                return Err("Start Local Auto with logging enabled to create the first log.".into());
+            }
+            let windows = env::var_os("SystemRoot").ok_or("Windows folder unavailable")?;
+            std::process::Command::new(PathBuf::from(windows).join("explorer.exe"))
+                .arg(path)
+                .spawn()
+                .map_err(|_| "Could not open the log folder.")?;
+            Ok(json!({"message":"Opened the local performance logs."}))
+        }
         "focus" => focus(arg),
         "nap" => {
             if !state::snapshot()["rows"]

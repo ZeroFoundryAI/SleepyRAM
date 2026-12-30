@@ -4,13 +4,21 @@
 
 You ask your coding agent to read one file. An hour later, the file server is still sitting in memory. SleepyRAM lets that server shut down between requests and starts it again the next time you need it.
 
-[**Download SleepyRAM.exe for Windows x64**](https://github.com/ZeroFoundryAI/SleepyRAM/releases/latest/download/SleepyRAM.exe) · [**Full source and scripts**](https://github.com/ZeroFoundryAI/SleepyRAM/releases/download/v0.1.2/SleepyRAM-full-source.zip) · [Release notes and checksums](https://github.com/ZeroFoundryAI/SleepyRAM/releases/latest)
+[**Download SleepyRAM.exe for Windows x64**](https://github.com/ZeroFoundryAI/SleepyRAM/releases/latest/download/SleepyRAM.exe) · [**Full source and scripts**](https://github.com/ZeroFoundryAI/SleepyRAM/releases/latest/download/SleepyRAM-full-source.zip) · [Release notes and checksums](https://github.com/ZeroFoundryAI/SleepyRAM/releases/latest)
 
-We started **54 Node.js MCP file servers** on one Windows PC. One kept reading code. SleepyRAM let the other 53 sleep. Median private memory for those process trees fell from **4,077.02 MiB to 247.26 MiB**, including the gateways. That’s **93.9%** less, a difference of **3.74 GiB** in this workload. Getting all 53 back took **7.89 seconds** with six reads in flight at a time.
+In the v0.1.2 benchmark, we started **54 Node.js MCP file servers** on one Windows PC. One kept reading code. SleepyRAM let the other 53 sleep. Median private memory for those process trees fell from **4,077.02 MiB to 247.26 MiB**, including the gateways. That’s **93.9%** less, a difference of **3.74 GiB** in this workload. Getting all 53 back took **7.89 seconds** with six reads in flight at a time.
 
 [First connection](#try-it-with-one-tool) · [Results](#how-much-memory-does-it-save) · [Auto and game focus](#automatic-regulation) · [Ask your agent](#ask-your-agent-with-sleepyram) · [Job queue](#try-a-queue) · [Worker pool](#interchangeable-workers) · [Restore](#undo-a-connection) · [Build and test](#verify)
 
 Available since v0.1.1 · [ask your current agent with `/sleepyram`](#ask-your-agent-with-sleepyram). You can use the read-only MCP connection or copy a snapshot into any chat.
+
+## What changed in v0.1.3
+
+- You can [resume Local Auto at sign-in](#sign-in-and-performance-history) with a Windows shortcut. **Stop Auto** keeps it off the next time you sign in.
+- **Controls** can record local performance totals and open the log folder. Recording starts off. You can stop it while keeping Auto running.
+- The dashboard skips expired heartbeat files before opening them. With 74 old records and one current record, the median status check took 31 ms, down from 56 ms on the same PC. [See the comparison and the new 54-server run](BENCHMARK.md#v013).
+
+**Upgrading** · In the old dashboard, choose **Stop Auto**, wait for **Offline**, then close the dashboard and widget. Save the new executable in a stable folder and update any shortcuts. Open it and choose **Start local** if you use Auto. Existing gateway commands keep their installed copies.
 
 ## What changed in v0.1.2
 
@@ -78,7 +86,7 @@ If you’re about to make several calls, select **15 min** on an eligible runnin
 
 ### One server reading, the rest idle
 
-We started **54 Node.js MCP file servers** on one Windows PC. One kept reading code. SleepyRAM let the other 53 sleep. Median private memory for those process trees fell from **4,077.02 MiB to 247.26 MiB**, including the gateways. That’s **93.9%** less, a difference of **3.74 GiB** in this workload. Getting all 53 back took **7.89 seconds** with six reads in flight at a time.
+In the v0.1.2 benchmark, we started **54 Node.js MCP file servers** on one Windows PC. One kept reading code. SleepyRAM let the other 53 sleep. Median private memory for those process trees fell from **4,077.02 MiB to 247.26 MiB**, including the gateways. That’s **93.9%** less, a difference of **3.74 GiB** in this workload. Getting all 53 back took **7.89 seconds** with six reads in flight at a time.
 
 | Server instances | Direct | SleepyRAM | Reduction | All idle servers reply, already running | All reply after sleep |
 |---|---:|---:|---:|---:|---:|
@@ -133,7 +141,16 @@ Frame statistics require a supported Intel PresentMon 3.3 setup. GPU readings de
 
 SleepyRAM keeps settings, versioned executables, backups, catalogs and status files under `%LOCALAPPDATA%\SleepyRAM` or an existing legacy `PCGuvnah\sleepy` folder. A backup may contain credentials. Keep it out of bug reports and public repositories.
 
-Auto can keep running after you close the dashboard. Choose **Stop Auto** to end it, or sign out of Windows. SleepyRAM creates no startup task or service. Your connected tools and jobs still have their usual permissions and network access.
+Auto can keep running after you close the dashboard. Choose **Stop Auto** to end it, or sign out of Windows. Your connected tools and jobs still have their usual permissions and network access.
+
+### Sign-in and performance history
+
+1. Open SleepyRAM and select **Controls**, then **Start local**. Wait for **Online**.
+2. To resume automatically, press **Win + R**, enter `shell:startup` and choose **New**, then **Shortcut** in that folder. Browse to your saved executable. Append a space and `--resume-local` after the closing quote in the target. Name it **SleepyRAM Local Auto**.
+3. Double-click the shortcut to test it. A second launch leaves the existing controller running. The shortcut only resumes saved Local Auto. It leaves Off and Auto + Codex alone.
+4. To disable sign-in launch, remove that shortcut. **Stop Auto** also prevents a restart until you choose **Start local** again.
+
+Under **Controls**, use **Enable logging**, **Open logs** or **Stop logging**. The CSV shows minimum free memory, peak CPU use, protected and low-memory samples, nap requests, priority adjustments and gateway counts. Blank fields mean a reading was unavailable. A nap request alone cannot confirm that a server went to sleep. The equivalent commands are `history on`, `history off` and `history status`. Logging defaults to off. While Local Auto is running, it writes aggregate counters on start and about once a minute. Seven files rotate by UTC weekday in `control/history`. A weekday's file is replaced the next time that weekday is recorded on a different date. Stopping logging leaves the previous files in place.
 
 ### Undo a connection
 
@@ -254,13 +271,15 @@ In a separate v0.1.0 synthetic test of compute, compression and disk work, three
 
 ## Verify
 
-To check a download, use PowerShell in the folder containing the file. Compare the result with the hash on the [matching release](https://github.com/ZeroFoundryAI/SleepyRAM/releases/tag/v0.1.2).
+To check a download, use PowerShell in the folder containing the file. Compare the result with the hash on the [matching release](https://github.com/ZeroFoundryAI/SleepyRAM/releases/tag/v0.1.3).
 
 ```powershell
 Get-FileHash .\SleepyRAM.exe -Algorithm SHA256
 ```
 
-The v0.1.2 executable used for both file-server tests has SHA-256 `f219912bcd7f0fa22784fab42adf3144219e719675e7e7fc1dce1cf7114b7cb8`.
+The v0.1.3 Windows executable has SHA-256 `c277d848fd0595beb624068d1bfb1ec78b43a0d74806f451eb3b719082738fcb`.
+
+The v0.1.2 executable used for the earlier file-server tests has SHA-256 `f219912bcd7f0fa22784fab42adf3144219e719675e7e7fc1dce1cf7114b7cb8`.
 
 To build on Windows x64, install stable Rust for the MSVC target, Visual Studio C++ build tools and the Windows SDK. Run [Build Desktop.cmd](Build%20Desktop.cmd) in the project root. The first build fetches locked dependencies. The resulting EXE sits beside [Launch.cmd](Launch.cmd).
 

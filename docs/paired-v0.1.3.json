@@ -1,0 +1,221 @@
+{
+  "instances": 8,
+  "idle_seconds": 5,
+  "max_concurrency": 10,
+  "sha256": "c277d848fd0595beb624068d1bfb1ec78b43a0d74806f451eb3b719082738fcb",
+  "filesystem": "2.5.0",
+  "node": "v24.14.1",
+  "packages": [
+    "winit-0.30.13",
+    "egui-0.31.1",
+    "image-0.25.10",
+    "serde_json-1.0.150",
+    "epaint-0.31.1",
+    "syn-2.0.117",
+    "png-0.18.1",
+    "image-webp-0.2.5"
+  ],
+  "corpus": "13faddcd677c4a94833b87c2bb3ee0764b549d243a744bbbdda81d82642bd6d1",
+  "source_files": 361,
+  "rows": [
+    {
+      "servers_after_wake": 8,
+      "pair": 1,
+      "managed": true,
+      "all_active": {
+        "private_mib": 887.94921875,
+        "servers": 8
+      },
+      "all_active_s": 0.10283519999939017,
+      "under_load": [
+        {
+          "private_mib": 169.49609375,
+          "servers": 1
+        },
+        {
+          "private_mib": 168.8046875,
+          "servers": 1
+        },
+        {
+          "private_mib": 172.671875,
+          "servers": 1
+        }
+      ],
+      "median_mib": 169.49609375,
+      "one_active_reads": 1000,
+      "bytes_read": 8957110,
+      "active_s": 9.956153600011021,
+      "remaining_wake_s": 0.8574612000084016,
+      "verified": 1143,
+      "seven_wake_s": 0.8574612000084016,
+      "all_active_128_s": 0.10283519999939017,
+      "build": "baseline"
+    },
+    {
+      "servers_after_wake": 8,
+      "pair": 1,
+      "managed": true,
+      "all_active": {
+        "private_mib": 889.99609375,
+        "servers": 8
+      },
+      "all_active_s": 0.10346440000284929,
+      "under_load": [
+        {
+          "private_mib": 170.03125,
+          "servers": 1
+        },
+        {
+          "private_mib": 170.21484375,
+          "servers": 1
+        },
+        {
+          "private_mib": 172.1328125,
+          "servers": 1
+        }
+      ],
+      "median_mib": 170.21484375,
+      "one_active_reads": 1000,
+      "bytes_read": 8957110,
+      "active_s": 9.956878400000278,
+      "remaining_wake_s": 0.7757020999997621,
+      "verified": 1143,
+      "seven_wake_s": 0.7757020999997621,
+      "all_active_128_s": 0.10346440000284929,
+      "build": "candidate"
+    },
+    {
+      "servers_after_wake": 8,
+      "pair": 2,
+      "managed": true,
+      "all_active": {
+        "private_mib": 888.203125,
+        "servers": 8
+      },
+      "all_active_s": 0.09200809999310877,
+      "under_load": [
+        {
+          "private_mib": 170.07421875,
+          "servers": 1
+        },
+        {
+          "private_mib": 171.88671875,
+          "servers": 1
+        },
+        {
+          "private_mib": 171.25390625,
+          "servers": 1
+        }
+      ],
+      "median_mib": 171.25390625,
+      "one_active_reads": 1000,
+      "bytes_read": 8957110,
+      "active_s": 9.95571779999591,
+      "remaining_wake_s": 0.849603599999682,
+      "verified": 1143,
+      "seven_wake_s": 0.849603599999682,
+      "all_active_128_s": 0.09200809999310877,
+      "build": "candidate"
+    },
+    {
+      "servers_after_wake": 8,
+      "pair": 2,
+      "managed": true,
+      "all_active": {
+        "private_mib": 887.671875,
+        "servers": 8
+      },
+      "all_active_s": 0.13884590000088792,
+      "under_load": [
+        {
+          "private_mib": 168.87890625,
+          "servers": 1
+        },
+        {
+          "private_mib": 170.38671875,
+          "servers": 1
+        },
+        {
+          "private_mib": 171.04296875,
+          "servers": 1
+        }
+      ],
+      "median_mib": 170.38671875,
+      "one_active_reads": 1000,
+      "bytes_read": 8957110,
+      "active_s": 9.955993199997465,
+      "remaining_wake_s": 0.7703337999992073,
+      "verified": 1143,
+      "seven_wake_s": 0.7703337999992073,
+      "all_active_128_s": 0.13884590000088792,
+      "build": "baseline"
+    },
+    {
+      "servers_after_wake": 8,
+      "pair": 3,
+      "managed": true,
+      "all_active": {
+        "private_mib": 888.9140625,
+        "servers": 8
+      },
+      "all_active_s": 0.11268209999252576,
+      "under_load": [
+        {
+          "private_mib": 170.296875,
+          "servers": 1
+        },
+        {
+          "private_mib": 170.5859375,
+          "servers": 1
+        },
+        {
+          "private_mib": 172.25390625,
+          "servers": 1
+        }
+      ],
+      "median_mib": 170.5859375,
+      "one_active_reads": 1000,
+      "bytes_read": 8957110,
+      "active_s": 9.95612390000315,
+      "remaining_wake_s": 0.8797620000113966,
+      "verified": 1143,
+      "seven_wake_s": 0.8797620000113966,
+      "all_active_128_s": 0.11268209999252576,
+      "build": "baseline"
+    },
+    {
+      "servers_after_wake": 8,
+      "pair": 3,
+      "managed": true,
+      "all_active": {
+        "private_mib": 889.75,
+        "servers": 8
+      },
+      "all_active_s": 0.10025960000348277,
+      "under_load": [
+        {
+          "private_mib": 169.765625,
+          "servers": 1
+        },
+        {
+          "private_mib": 169.72265625,
+          "servers": 1
+        },
+        {
+          "private_mib": 172.55078125,
+          "servers": 1
+        }
+      ],
+      "median_mib": 169.765625,
+      "one_active_reads": 1000,
+      "bytes_read": 8957110,
+      "active_s": 9.957168499997351,
+      "remaining_wake_s": 0.8530464000068605,
+      "verified": 1143,
+      "seven_wake_s": 0.8530464000068605,
+      "all_active_128_s": 0.10025960000348277,
+      "build": "candidate"
+    }
+  ],
+  "baseline_sha256": "f219912bcd7f0fa22784fab42adf3144219e719675e7e7fc1dce1cf7114b7cb8"
+}
