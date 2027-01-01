@@ -18,7 +18,13 @@ Only declare restart safety if stopping between calls cannot lose user work. The
 {"capabilities":{"tools":{},"experimental":{"ai.zerofoundry.sleepyram/stateless":true}}}
 ```
 
-Automatic mode treats a missing declaration as unknown. A false value, a string instead of a boolean or another experimental capability prevents automatic sleep. Use a direct connection for tunnels and other live sessions unless you have tested protection end to end. Maverick SSH compatibility has not been verified.
+Automatic mode treats a missing declaration as unknown. A false value, a string instead of a boolean or another experimental capability prevents automatic sleep.
+
+## Keep an SSH tunnel open
+
+If a tool opens an SSH tunnel, choose **Keep connected** or leave that tool running directly. Other tools can still sleep. If the process that owns the tunnel stops, the connection closes. Starting that process again creates a new session.
+
+Use **On demand** for a tunnel owner only if it requests protection before opening each tunnel and keeps that protection until cleanup finishes. Test with a client outside the tool. Keep the same connection open across idle time and a manual nap. Check that closing one tunnel leaves the others working. After the last tunnel closes, the tool should be able to sleep and wake again.
 
 ## Keeping a live server awake between calls
 
