@@ -113,7 +113,7 @@ The app reads known agent configuration paths only on a requested scan or confir
 
 ## Build from source
 
-On Windows x64 install stable Rust for x86_64-pc-windows-msvc, Visual Studio C++ build tools and the Windows SDK. From the top-level source folder run **Build Desktop.cmd**. The locked build writes SleepyRAM.exe beside **Launch.cmd**. Cargo needs the locked dependencies on first build.
+On Windows x64 install Python 3.10 or later for the release privacy check, stable Rust for x86_64-pc-windows-msvc, Visual Studio C++ build tools and the Windows SDK. From the top-level source folder run **Build Desktop.cmd**. The locked build writes SleepyRAM.exe beside **Launch.cmd**. Cargo needs the locked dependencies on first build.
 
     cargo test --release --locked --manifest-path desktop/Cargo.toml --target x86_64-pc-windows-msvc
     SleepyRAM.exe --demo

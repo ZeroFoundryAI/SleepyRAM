@@ -20,8 +20,11 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           & '.\Build Desktop.cmd'
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          (Get-FileHash SleepyRAM.exe -Algorithm SHA256).Hash.ToLower() + '  SleepyRAM.exe' | Set-Content -Encoding ascii SHA256SUMS
-          git archive --format=zip -o SleepyRAM-source.zip HEAD -- desktop LICENSE Launch.cmd 'Build Desktop.cmd' .github/workflows/windows.yml
+          git archive --format=zip -o SleepyRAM-source.zip HEAD -- desktop LICENSE Launch.cmd 'Build Desktop.cmd' .github/workflows/windows.yml scripts/release_privacy.py AGENTS.md
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          'SleepyRAM.exe','SleepyRAM-source.zip' | ForEach-Object { (Get-FileHash $_ -Algorithm SHA256).Hash.ToLower() + '  ' + $_ } | Set-Content -Encoding ascii SHA256SUMS
+          python -B scripts/release_privacy.py SleepyRAM.exe SleepyRAM-source.zip SHA256SUMS
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v4
         with:
           name: SleepyRAM-Windows
@@ -40,6 +43,12 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: SleepyRAM-Windows
+      - uses: actions/checkout@v4
+        with:
+          path: reviewed
+          persist-credentials: false
+      - name: Verify downloaded assets
+        run: python -B reviewed/scripts/release_privacy.py SleepyRAM.exe SleepyRAM-source.zip SHA256SUMS
       - name: Stage release for review
         env:
           GH_TOKEN: ${{ github.token }}

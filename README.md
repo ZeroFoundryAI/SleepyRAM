@@ -276,17 +276,17 @@ In a separate v0.1.0 synthetic test of compute, compression and disk work, three
 
 ## Verify
 
-To check a download, use PowerShell in the folder containing the file. Compare the result with the hash on the [matching release](https://github.com/ZeroFoundryAI/SleepyRAM/releases/tag/v0.1.3).
+To check a download, use PowerShell in the folder containing the file. Compare the result with the hash on the [matching release](https://github.com/ZeroFoundryAI/SleepyRAM/releases/tag/v0.1.4).
 
 ```powershell
 Get-FileHash .\SleepyRAM.exe -Algorithm SHA256
 ```
 
-The v0.1.4 Windows executable has SHA-256 `1da6f3e83a4884e679499fc30b9b3dd12ba62a0e297e496ce30de4d89ae2a5ea`.
+The v0.1.4 Windows executable has SHA-256 `3c2ba8f8a96f661ae7e997a2bf94eeea004663b6528811ab8ebfa1f1d9c7bab1`.
 
-The v0.1.2 executable used for the earlier file-server tests has SHA-256 `f219912bcd7f0fa22784fab42adf3144219e719675e7e7fc1dce1cf7114b7cb8`.
+The v0.1.2 and v0.1.4 downloads were rebuilt to remove local compiler paths. Use the SHA256SUMS on each release page for current downloads. The original v0.1.2 executable used for the earlier file-server tests has SHA-256 `f219912bcd7f0fa22784fab42adf3144219e719675e7e7fc1dce1cf7114b7cb8`.
 
-To build on Windows x64, install stable Rust for the MSVC target, Visual Studio C++ build tools and the Windows SDK. Run [Build Desktop.cmd](Build%20Desktop.cmd) in the project root. The first build fetches locked dependencies. The resulting EXE sits beside [Launch.cmd](Launch.cmd).
+To build on Windows x64, install Python 3.10 or later for the release privacy check, stable Rust for the MSVC target, Visual Studio C++ build tools and the Windows SDK. Run [Build Desktop.cmd](Build%20Desktop.cmd) in the project root. The first build fetches locked dependencies. The resulting EXE sits beside [Launch.cmd](Launch.cmd).
 
 ```powershell
 cargo test --release --locked --manifest-path desktop/Cargo.toml --target x86_64-pc-windows-msvc
