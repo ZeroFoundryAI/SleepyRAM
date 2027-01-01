@@ -6,6 +6,11 @@ You need Windows x64, Node 24 with npm, Python 3.12 or later, and Cargo. Use an 
 
 ```powershell
 cargo fetch --locked --manifest-path desktop/Cargo.toml
+# The original workload uses fixed text samples from these older source trees.
+cargo info egui@0.31.1
+cargo info epaint@0.31.1
+cargo info serde_json@1.0.150
+cargo info syn@2.0.117
 python -m venv .venv
 .venv\Scripts\python.exe -m pip install psutil==7.2.2
 npm ci --prefix scripts --ignore-scripts --no-fund --no-audit

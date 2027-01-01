@@ -231,7 +231,13 @@ def kill_tree(pid):
                 pass
         return
     if os.name == 'nt':
-        subprocess.run(['taskkill', '/PID', str(pid), '/T', '/F'], stdout=subprocess.DEVNULL,
+        import ctypes
+        buf = ctypes.create_unicode_buffer(32768)
+        n = ctypes.windll.kernel32.GetSystemDirectoryW(buf, len(buf))
+        if not 0 < n < len(buf):
+            raise ctypes.WinError()
+        taskkill = os.path.join(buf.value, 'taskkill.exe')
+        subprocess.run([taskkill, '/PID', str(pid), '/T', '/F'], stdout=subprocess.DEVNULL,
                        stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW)
     else:
         try:

@@ -38,7 +38,7 @@ fn parse(s: &str, fmt: &str) -> Option<V> {
     let src = s.trim_start_matches('\u{feff}');
     match fmt {
         "toml" => toml::from_str(src).ok(),
-        "yaml" => serde_yaml_ng::from_str(src).ok(),
+        "yaml" => yaml_serde::from_str(src).ok(),
         _ => jsonc_parser::parse_to_serde_value(src, &Default::default())
             .ok()
             .flatten(),
@@ -369,7 +369,7 @@ fn render(text: &str, x: &Item, new: &V) -> Result<String> {
             }
             doc.to_string()
         }
-        "yaml" => serde_yaml_ng::to_string(&parsed).map_err(|_| "Unsupported YAML")?,
+        "yaml" => yaml_serde::to_string(&parsed).map_err(|_| "Unsupported YAML")?,
         _ => {
             use jsonc_parser::common::Ranged;
             let ast = jsonc_parser::parse_to_ast(src, &Default::default(), &Default::default())
@@ -664,6 +664,49 @@ pub fn refresh(agent: &str, server: &str, yes: bool) -> Result<V> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn yaml_update_backup_and_restore() {
+        let base = env::temp_dir().join(format!(
+            "sleepyram-yaml-{}-{}",
+            std::process::id(),
+            now().to_bits()
+        ));
+        fs::create_dir(&base).unwrap();
+        let path = base.join("settings.yaml");
+        let src = "# sample\r\nextensions:\r\n  x:\r\n    cmd: node\r\n    args: ['file.js']\r\n    enabled: true\r\n    env: {COUNT: '007'}\r\n  y: {cmd: other}\r\nlabel: 'café'\r\n";
+        fs::write(&path, src).unwrap();
+        let items = inspect_file(&path, "test", "yaml", &["extensions".into()], src);
+        let x = items
+            .iter()
+            .find(|x| x.keys.last().unwrap() == "x")
+            .unwrap();
+        let mut expected = parse(src, "yaml").unwrap();
+        let new = modified(
+            at(&expected, &x.keys).unwrap(),
+            "SleepyRAM.exe",
+            &[
+                "--sleepy-ram".into(),
+                "--".into(),
+                "node".into(),
+                "file.js".into(),
+            ],
+        );
+        let rendered = render(src, x, &new).unwrap();
+        expected["extensions"]["x"] = new;
+        assert_eq!(parse(&rendered, "yaml").unwrap(), expected);
+        assert!(parse("extensions: [", "yaml").is_none());
+        commit_settings(x, &base, src, &rendered).unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), rendered);
+        assert!(commit_settings(x, &base, src, &rendered).is_err());
+        let mut backups = fs::read_dir(base.join("backups")).unwrap();
+        let original = backups.next().unwrap().unwrap().path();
+        assert!(backups.next().is_none());
+        assert_eq!(fs::read(&original).unwrap(), src.as_bytes());
+        fs::copy(&original, &path).unwrap();
+        assert_eq!(fs::read(&path).unwrap(), src.as_bytes());
+        fs::remove_dir_all(base).unwrap();
+    }
+
     #[test]
     fn keep_settings() {
         for(fmt,src,group) in [("jsonc","// hello\n{\"servers\":{\"x\":{\"command\":\"node\",\"env\":{\"KEY\":\"example\"}},\"y\":{\"url\":\"https://localhost\"}}}","servers"),

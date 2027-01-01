@@ -127,7 +127,7 @@ def scope_of(server):
     if top:
         return ''
     import hashlib
-    return hashlib.sha1('/'.join(server.container).encode('utf-8')).hexdigest()[:10]
+    return hashlib.sha1('/'.join(server.container).encode('utf-8'), usedforsecurity=False).hexdigest()[:10]
 
 
 def cat_path(server):

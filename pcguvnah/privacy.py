@@ -1,6 +1,8 @@
 """Check Git objects without printing possible secrets. Defense in depth, not a PII detector."""
 
+import os
 import re
+import shutil
 import subprocess
 import sys
 
@@ -24,7 +26,16 @@ BLOCKED = [
 
 
 def git(*args):
-    return subprocess.check_output(["git", *args])
+    # Search only explicit absolute PATH entries, never the checkout itself.
+    cwd = os.path.normcase(os.path.realpath(os.getcwd()))
+    name = "git.exe" if os.name == "nt" else "git"
+    for directory in os.get_exec_path():
+        if not os.path.isabs(directory) or os.path.normcase(os.path.realpath(directory)) == cwd:
+            continue
+        program = shutil.which(os.path.join(directory, name))
+        if program:
+            return subprocess.check_output([program, *args])
+    raise FileNotFoundError("Git is missing from PATH")
 
 
 def inspect_text(content):

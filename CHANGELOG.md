@@ -7,6 +7,7 @@
 - Find SleepyRAM on the taskbar by its mint memory chip and violet sleep cap.
 - The Windows dashboard, compact view and widget use the same colors and type. The labels still tell you which tools are awake, working or asleep.
 - The Windows app displays memory in decimal MB and GB. Existing automation still receives the same units as before.
+- Updated the Windows JSON reader and replaced the older font and YAML readers. Existing settings still work.
 - The README includes a smaller replay for phones and a still summary for readers who prefer reduced motion.
 
 [Update the Windows app](desktop/README.md#update-the-windows-app) · [Verify the download](README.md#verify)

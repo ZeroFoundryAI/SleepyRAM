@@ -168,7 +168,7 @@ fn setup(ctx: &Context) {
         .families
         .insert(FontFamily::Name("Chip".into()), names);
     ctx.set_fonts(fonts);
-    let mut style = (*ctx.style()).clone();
+    let mut style = (*ctx.global_style()).clone();
     style.visuals = Visuals::dark();
     style.visuals.panel_fill = INK;
     style.visuals.override_text_color = Some(PAPER);
@@ -182,7 +182,7 @@ fn setup(ctx: &Context) {
     style.visuals.widgets.inactive.bg_fill = TINT;
     style.visuals.widgets.inactive.weak_bg_fill = TINT;
     style.visuals.selection.bg_fill = Color32::from_rgb(14, 93, 104);
-    ctx.set_style(style);
+    ctx.set_global_style(style);
 }
 enum Event {
     Sample(V),
@@ -285,7 +285,7 @@ impl App {
     }
     fn chip(&self, p: &Painter, awake: bool, c: Pos2, size: f32) {
         let t = if awake { &self.wake } else { &self.sleep };
-        let wh = t.size_vec2();
+        let wh = t.resolution_vec2();
         let r = Rect::from_center_size(c, wh * (size / wh.max_elem()));
         p.image(t.id(), r, rect(0., 0., 1., 1.), Color32::WHITE);
     }
@@ -546,7 +546,7 @@ impl App {
                 let a = ui
                     .interact(
                         rect(x, 106., split, q),
-                        Id::new(("tools", i)),
+                        Id::unique(("tools", i)),
                         Sense::click(),
                     )
                     .on_hover_cursor(CursorIcon::PointingHand);
@@ -621,7 +621,7 @@ impl App {
             if ui
                 .interact(
                     rect(split, 106. + q, split, q),
-                    Id::new("auto"),
+                    Id::unique("auto"),
                     Sense::click(),
                 )
                 .clicked()
@@ -856,7 +856,7 @@ impl App {
                     if s != "asleep" && r["timed"] == true && r["connected"] != true {
                         let rct = rect(x(0.88), y - 6., 72., 31.);
                         let b =
-                            ui.interact(rct, Id::new(("hold", r["id"].as_u64())), Sense::click());
+                            ui.interact(rct, Id::unique(("hold", r["id"].as_u64())), Sense::click());
                         title(
                             &p,
                             rct.left() + 6.,
@@ -1574,7 +1574,7 @@ impl App {
  "auto:codex"=>"Automatic advice during sustained pressure uses the signed-in Codex CLI. It sends CPU, RAM, GPU and job estimates. Usage limits apply. No process names or file paths are included.".to_string(),
  _=>format!("{} {} in {}? Close the agent first. SleepyRAM backs up local settings before writing. Restart the agent after the change.",if v["mode"]=="managed"{"Restore the direct launch for"}else{"Connect"},v["server"].as_str().unwrap_or(""),v["agent"].as_str().unwrap_or(""))
  };
-            e::Modal::new(Id::new("Confirm")).show(ctx, |ui| {
+            e::Modal::new(Id::unique("Confirm")).show(ctx, |ui| {
                 ui.set_width(405.);
                 ui.heading("Review change");
                 ui.label(msg);
@@ -1601,11 +1601,11 @@ impl App {
             });
         }
     }
-    fn paint(&mut self, ctx: &Context) {
+    fn paint(&mut self, root: &mut Ui) {
         self.poll();
         CentralPanel::default()
             .frame(e::Frame::NONE.fill(INK))
-            .show(ctx, |ui| {
+            .show(root, |ui| {
                 let w = ui.max_rect().width();
                 let h = ui.max_rect().height();
                 let p = ui.painter().clone();
@@ -1697,7 +1697,7 @@ impl App {
                     text(&p, 18., h - 30., 15., ICE, &self.message);
                 }
             });
-        self.confirmation(ctx)
+        self.confirmation(root.ctx())
     }
 }
 pub fn launch(args: &[String]) -> crate::runtime::Result<()> {
@@ -1770,8 +1770,8 @@ fn offline(args: &[String], compact: bool, widget: bool, mut size: Vec2) -> Resu
             time: Some(frame as f64 * 0.02),
             ..Default::default()
         };
-        let out = ctx.run(input, |ctx| app.paint(ctx));
-        software::upload(&mut textures, out.textures_delta.set)?;
+        let mut out = ctx.run_ui(input, |ctx| app.paint(ctx));
+        software::upload(&mut textures, &mut out.textures_delta)?;
         if frame == 2 {
             let shapes = ctx.tessellate(out.shapes, 1.);
             if shapes.is_empty()
@@ -1814,7 +1814,7 @@ mod tests {
                 })
             }
             commands.extend(
-                ctx.run(input, |ctx| app.paint(ctx))
+                ctx.run_ui(input, |ctx| app.paint(ctx))
                     .platform_output
                     .commands,
             );
@@ -1833,7 +1833,7 @@ mod tests {
                 screen_rect: Some(rect(0., 0., 840., 665.)),
                 ..Default::default()
             };
-            let out = ctx.run(input, |ctx| app.paint(ctx));
+            let out = ctx.run_ui(input, |ctx| app.paint(ctx));
             assert!(!out
                 .platform_output
                 .commands
@@ -1888,7 +1888,7 @@ mod tests {
         for (w, h) in [(780., 550.), (840., 665.), (955., 665.), (1200., 810.)] {
             for tab in 0..=4 {
                 app.tab = tab;
-                let out = ctx.run(
+                let out = ctx.run_ui(
                     RawInput {
                         screen_rect: Some(rect(0., 0., w, h)),
                         ..Default::default()
