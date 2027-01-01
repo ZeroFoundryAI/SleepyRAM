@@ -266,6 +266,10 @@ class Child:
         self.generation = 0        # bumps on every start; stale replies are dropped
         self.stateful = False      # keep session state until the client disconnects
         self.stay_awake = False    # direct mode: connected for the agent's whole session
+        self.holds = {}
+        self.cursor_ttl = 900
+        self.expired_cursors = {}
+        self.hold_overflow = False
         self.subscriptions = set() # live resources/subscribe URIs keep the server up
         self.expected_proto = None # the version promised to the agent from the catalog
         self.on_drift = None       # called when the live server answers differently
@@ -410,7 +414,28 @@ class Child:
                 await self.stop()
 
     def keep_up(self):
-        return self.stay_awake or self.stateful or bool(self.subscriptions)
+        return self.stay_awake or self.stateful or bool(self.subscriptions or self.holds) or self.hold_overflow
+
+    def set_hold(self, scope, key, active):
+        if not isinstance(key, str) or not key or self.hold_overflow:
+            return
+        pair = (scope, key)
+        if not active:
+            self.holds.pop(pair, None)
+        elif len(key.encode('utf8', 'surrogatepass')) > 4096 or (len(self.holds) >= 256 and pair not in self.holds):
+            self.hold_overflow = True  # stay connected instead of dropping a live hold
+        else:
+            self.expired_cursors.pop(pair, None)
+            self.holds[pair] = None if scope == 'handle' else time.monotonic() + self.cursor_ttl
+
+    def expire_cursors(self):
+        now = time.monotonic()
+        for pair, deadline in list(self.holds.items()):
+            if deadline is not None and deadline <= now:
+                del self.holds[pair]
+                if len(self.expired_cursors) >= 256:
+                    del self.expired_cursors[next(iter(self.expired_cursors))]
+                self.expired_cursors[pair] = None
 
     async def nap(self, min_idle):
         """Stop now if idle long enough; used by PCGuvnah under memory pressure."""
@@ -432,6 +457,8 @@ class Child:
                 self.timer = None
             if not self.alive():
                 await self.stop()
+                self.holds.clear()
+                self.hold_overflow = False
                 self.subscriptions.clear()  # a new process has none
                 try:
                     await self.start()
@@ -444,7 +471,7 @@ class Child:
     def release(self):
         self.active -= 1
         self.last_call = time.time()
-        if self.active == 0 and self.alive() and not self.keep_up():
+        if self.active == 0 and self.alive() and (not self.keep_up() or self.holds):
             self.arm_timer()
 
     async def call(self, method, params, on_sent=None):
@@ -455,7 +482,13 @@ class Child:
             if on_sent:
                 on_sent(rid)
             # Never retried: a submitted tool call may already have changed state.
-            return await self.request(method, params, token, rid)
+            result = await self.request(method, params, token, rid)
+            if method in ('tools/list',) + LISTS and isinstance(result, dict):
+                field = 'resourceTemplates' if method == 'resources/templates/list' else method.split('/')[0]
+                if isinstance(result.get(field), list):
+                    self.set_hold(method, params.get('cursor'), False)
+                    self.set_hold(method, result.get('nextCursor'), True)
+            return result
         except RPCError:
             raise
         except asyncio.CancelledError:
@@ -553,6 +586,14 @@ class Gateway:
 
     def forward_notification(self, child, msg):
         method = msg.get('method', '')
+        if method == 'notifications/zerofoundry.ai/sleepyram/hold':
+            params = msg.get('params')
+            if isinstance(params, dict) and isinstance(params.get('active'), bool) and isinstance(params.get('key'), str) and params['key']:
+                child.set_hold('handle', params['key'], params['active'])
+                if not child.active and child.alive() and not child.keep_up():
+                    child.last_call = time.time()
+                    child.arm_timer()
+            return
         if method == 'notifications/progress':
             token = (msg.get('params') or {}).get('progressToken')
             if token in child.progress.values():
@@ -607,6 +648,10 @@ class Gateway:
         if method == 'ping':
             return {}
         if method in ('tools/list',) + LISTS:
+            self.child.expire_cursors()
+            cursor = params.get('cursor')
+            if isinstance(cursor, str) and (method, cursor) in self.child.expired_cursors:
+                raise RPCError({'code': -32602, 'message': 'Cursor expired. Restart from the first page without a cursor.'})
             stored = cat.get('tools') if method == 'tools/list' else cat.get(method)
             if stored is not None and not params.get('cursor'):
                 return {'tools': stored} if method == 'tools/list' else stored
@@ -714,6 +759,10 @@ class Gateway:
         beat = time.monotonic() - HEARTBEAT + 1.5  # first heartbeat after the agent's first answer
         while True:
             try:
+                if self.child.holds:
+                    self.child.expire_cursors()
+                    if not self.child.keep_up():
+                        await self.child.nap(self.child.idle)
                 nap, level = self.read_controls()
                 if level != self.child.priority:
                     self.child.priority = level
@@ -905,6 +954,7 @@ def main(argv=None):
     ap.add_argument('--name', required=True)
     ap.add_argument('--scope', default='', help='distinguishes same-named servers in different projects')
     ap.add_argument('--idle', type=int, default=600, help='seconds unused before the real server stops')
+    ap.add_argument('--cursor-ttl', type=int, default=900, help='seconds to protect each live pagination cursor')
     ap.add_argument('--startup', type=int, default=120, help='seconds allowed for the real server to start')
     ap.add_argument('--refresh', action='store_true', help='rebuild the catalog and exit')
     ap.add_argument('--stateful', action='store_true', help='preserve session state after first use until disconnect')
@@ -914,6 +964,7 @@ def main(argv=None):
     if not real:
         ap.error('missing the real server command after --')
     child = Child(a.client, a.name, real, max(5, a.idle), a.startup, a.scope)
+    child.cursor_ttl = min(86400, max(1, a.cursor_ttl))
     child.stateful = a.stateful
     if a.refresh:
         async def go():
