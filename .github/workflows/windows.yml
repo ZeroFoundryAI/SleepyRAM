@@ -2,30 +2,132 @@ name: Windows standalone
 on:
   workflow_dispatch:
   push:
-    tags: ['desktop-v*']
+    tags: ['v*', 'desktop-v*']
+
 permissions:
   contents: read
+
 jobs:
+  rust-audit:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Audit the full Rust dependency lockfile
+        shell: pwsh
+        run: |
+          cargo install cargo-audit --locked --version '=0.23.0'
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          # Include maintenance notices, unmaintained packages, unsoundness and yanks.
+          $report = cargo audit --color never --file desktop/Cargo.lock --deny warnings 2>&1
+          $status = $LASTEXITCODE
+          $report | ForEach-Object { $_.ToString() }
+          # Index refresh failures can skip the yank check even with a zero exit code.
+          if ($status -ne 0 -or ($report -match '^\s*warning:')) { throw 'Rust audit failed or incomplete' }
+
+  node-audit:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Audit the locked benchmark tools without running install scripts
+        working-directory: scripts
+        shell: pwsh
+        run: |
+          npm ci --ignore-scripts --include=dev --no-audit --no-fund
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          npm audit --ignore-scripts --include=dev --audit-level=info
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+  python-audit:
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ['3.12', '3.13', '3.14']
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Resolve the Python runtime separately from the audit tools
+        shell: pwsh
+        run: |
+          $runtime = Join-Path $env:RUNNER_TEMP 'runtime'
+          python -I -m venv --without-pip $runtime
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -I -m pip --python $runtime install --only-binary=:all: -r requirements.txt
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -I -m pip --python $runtime check
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -I -m pip --python $runtime list --format freeze
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -I -m pip install --only-binary=:all: pip-audit==2.10.1 ruff==0.15.12
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -I -m pip_audit --strict --path "$runtime/Lib/site-packages"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Check Python source and test harnesses for security issues
+        shell: pwsh
+        run: |
+          # Include denylisted directories. Assertions are test oracles in these harnesses.
+          # Review argv-based subprocess calls and best-effort cleanup separately.
+          python -I -m ruff check --isolated --no-cache --no-respect-gitignore --ignore-noqa --select S --ignore S110,S603 --per-file-ignores 'tests/**/*.py:S101,scripts/check_gateway.py:S101,scripts/check_history.py:S101,scripts/benchmark_files.py:S101' pcguvnah sleepyram scripts tests
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
   build:
+    needs: [rust-audit, node-audit, python-audit]
     runs-on: windows-latest
     env:
       RUSTFLAGS: -Ctarget-feature=+crt-static
+    outputs:
+      manifest: ${{ steps.package.outputs.manifest }}
     steps:
-      - uses: actions/checkout@v4
-      - name: Build and test Windows x64
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check Rust source and test Windows x64
         shell: pwsh
         run: |
           rustup default stable-x86_64-pc-windows-msvc
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          rustup component add clippy
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo clippy --manifest-path desktop/Cargo.toml --locked --all-targets --target x86_64-pc-windows-msvc -- -D clippy::correctness -D clippy::suspicious
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           cargo test --manifest-path desktop/Cargo.toml --release --locked --target x86_64-pc-windows-msvc
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Build and exercise the scanned executable in disposable profiles
+        shell: pwsh
+        run: |
           & '.\Build Desktop.cmd'
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $before = (Get-FileHash SleepyRAM.exe -Algorithm SHA256).Hash
+          python -I -B scripts/check_gateway.py SleepyRAM.exe
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -I -B scripts/check_history.py SleepyRAM.exe
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if ((Get-FileHash SleepyRAM.exe -Algorithm SHA256).Hash -ne $before) { throw 'Tested binary changed' }
+      - name: Package and check the exact files
+        id: package
+        shell: pwsh
+        env:
+          RELEASE_PRIVATE_TERMS: ${{ secrets.RELEASE_PRIVATE_TERMS }}
+        run: |
           git archive --format=zip -o SleepyRAM-source.zip HEAD -- desktop LICENSE Launch.cmd 'Build Desktop.cmd' .github/workflows/windows.yml scripts/release_privacy.py AGENTS.md
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          'SleepyRAM.exe','SleepyRAM-source.zip' | ForEach-Object { (Get-FileHash $_ -Algorithm SHA256).Hash.ToLower() + '  ' + $_ } | Set-Content -Encoding ascii SHA256SUMS
-          python -B scripts/release_privacy.py SleepyRAM.exe SleepyRAM-source.zip SHA256SUMS
+          'SleepyRAM.exe','SleepyRAM-source.zip' | ForEach-Object { (Get-FileHash $_ -Algorithm SHA256).Hash.ToLowerInvariant() + '  ' + $_ } | Set-Content -Encoding ascii SHA256SUMS
+          python -I -B scripts/release_privacy.py SleepyRAM.exe SleepyRAM-source.zip SHA256SUMS
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-      - uses: actions/upload-artifact@v4
+          "manifest=$((Get-FileHash SHA256SUMS -Algorithm SHA256).Hash)" >> $env:GITHUB_OUTPUT
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: SleepyRAM-Windows
           path: |
@@ -33,23 +135,42 @@ jobs:
             SleepyRAM-source.zip
             SHA256SUMS
           if-no-files-found: error
+
+  # The v* release process also packages the full source and example separately.
   draft:
-    if: startsWith(github.ref, 'refs/tags/desktop-v')
+    if: success() && startsWith(github.ref, 'refs/tags/desktop-v')
     needs: build
     permissions:
       contents: write
     runs-on: windows-latest
     steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: SleepyRAM-Windows
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: reviewed
           persist-credentials: false
-      - name: Verify downloaded assets
-        run: python -B reviewed/scripts/release_privacy.py SleepyRAM.exe SleepyRAM-source.zip SHA256SUMS
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: SleepyRAM-Windows
+      - name: Verify downloaded checksums, assets and release text
+        shell: pwsh
+        env:
+          EXPECTED_MANIFEST: ${{ needs.build.outputs.manifest }}
+          RELEASE_PRIVATE_TERMS: ${{ secrets.RELEASE_PRIVATE_TERMS }}
+        run: |
+          if ((Get-FileHash SHA256SUMS -Algorithm SHA256).Hash -ne $env:EXPECTED_MANIFEST) { throw 'Manifest mismatch' }
+          $actual = 'SleepyRAM.exe','SleepyRAM-source.zip' | ForEach-Object { (Get-FileHash $_ -Algorithm SHA256).Hash.ToLowerInvariant() + '  ' + $_ }
+          if (Compare-Object (Get-Content SHA256SUMS) $actual -CaseSensitive) { throw 'Asset mismatch' }
+          'Download SleepyRAM.exe. Source is optional. Native Windows x64 build. See desktop/README.md for setup and local data.' | Set-Content -Encoding ascii notes.md
+          python -I -B reviewed/scripts/release_privacy.py SleepyRAM.exe SleepyRAM-source.zip SHA256SUMS notes.md
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Stage release for review
+        shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$env:GITHUB_REF_NAME" SleepyRAM.exe SleepyRAM-source.zip SHA256SUMS --repo "$env:GITHUB_REPOSITORY" --verify-tag --draft --title "SleepyRAM for Windows x64" --notes "Download SleepyRAM.exe. Source is optional. Native Windows x64 build. See desktop/README.md for setup and local data."
+        run: |
+          $ref = [Uri]::EscapeDataString($env:GITHUB_REF)
+          $tagCommit = gh api "repos/$env:GITHUB_REPOSITORY/commits/$ref" --jq .sha
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if ($tagCommit -ne $env:GITHUB_SHA) { throw 'Tag moved after this run started' }
+          gh release create "$env:GITHUB_REF_NAME" SleepyRAM.exe SleepyRAM-source.zip SHA256SUMS --repo "$env:GITHUB_REPOSITORY" --verify-tag --draft --title "SleepyRAM for Windows x64" --notes-file notes.md
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
