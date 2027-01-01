@@ -4,7 +4,7 @@ Download [SleepyRAM.exe](https://github.com/ZeroFoundryAI/SleepyRAM/releases/lat
 
 ## Reading the dashboard
 
-In v0.1.5, the Windows app uses MB and GB for memory. One MB is 1,000,000 bytes. Older benchmark files and machine-readable fields with names ending in `_mib` still use 1,048,576 bytes per unit. The same amount of memory can look slightly larger in MB.
+The Windows app uses MB and GB for memory. One MB is 1,000,000 bytes. Older benchmark files and machine-readable fields with names ending in `_mib` still use 1,048,576 bytes per unit. The same amount of memory can look slightly larger in MB.
 
 ## Local Auto and history
 

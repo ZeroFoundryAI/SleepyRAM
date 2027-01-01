@@ -147,6 +147,63 @@ fn fit(p: &Painter, x: f32, y: f32, w: f32, c: Color32, s: &str) {
     }
     title(p, x, y, 16., c, part)
 }
+fn activity_reason(r: &V, narrow: bool) -> (String, String) {
+    let reason = r["awake_reason"].as_str().unwrap_or("");
+    let held = r["held"].as_u64().unwrap_or(0);
+    let simple = |s: &str| (s.to_owned(), String::new());
+    if r["state"] == "asleep" {
+        return simple("Asleep");
+    }
+    if reason == "starting" {
+        return simple("Starting");
+    }
+    if reason == "request" || r["state"] == "busy" {
+        return simple("Active request");
+    }
+    if held > 0 {
+        return (
+            "User hold".into(),
+            format!("{} min left", held.div_ceil(60)),
+        );
+    }
+    match reason {
+        "page" => {
+            let left = match r["page_left"].as_u64() {
+                Some(0) | None => "Checking…".to_owned(),
+                Some(n) if n < 60 => format!("{n} sec left"),
+                Some(n) => format!("{} min left", n.div_ceil(60)),
+            };
+            (
+                if narrow {
+                    "Next page"
+                } else {
+                    "Waiting for page"
+                }
+                .into(),
+                left,
+            )
+        }
+        "subscription" => {
+            if narrow {
+                ("Subscribed".into(), "Live updates".into())
+            } else {
+                simple("Subscribed")
+            }
+        }
+        "protected" => {
+            if narrow {
+                ("Session".into(), "protected".into())
+            } else {
+                simple("Session protected")
+            }
+        }
+        "review" => simple("Review settings"),
+        "kept" => ("Kept connected".into(), "by you".into()),
+        _ if r["connected"] == true => simple("Connected"),
+        _ => simple(&format!("Idle {}s", r["idle"].as_u64().unwrap_or(0))),
+    }
+}
+
 fn setup(ctx: &Context) {
     let mut fonts = FontDefinitions::default();
     fonts.font_data.insert(
@@ -761,7 +818,7 @@ impl App {
                 .margin(Margin::same(8)),
         );
         let x = |f: f32| margin + f * (w - 2. * margin);
-        let compact = w < 950.;
+        let compact = w < 1080.;
         for (f, name) in [
             (0., "Server"),
             (0.18, "Agent"),
@@ -819,17 +876,15 @@ impl App {
                         p.circle_filled(pt, 2.5, [LAV, MINT, ICE][l]);
                     }
                     let held = r["held"].as_u64().unwrap_or(0);
-                    let label = match s {
-                        "busy" => "Working".into(),
-                        "asleep" => "Asleep".into(),
-                        _ if r["connected"] == true => "Connected".into(),
-                        _ if held > 0 => format!("Held {}m", held.div_ceil(60)),
-                        _ => format!("Idle {}s", r["idle"]),
-                    };
+                    let (label, detail) = activity_reason(r, compact);
+                    let multiline = !detail.is_empty();
+                    if multiline {
+                        text(&p, x(0.57), y + 12., 13., DIM, detail);
+                    }
                     title(
                         &p,
                         x(0.57),
-                        y,
+                        if multiline { y - 7. } else { y },
                         if compact { 14. } else { 16. },
                         match s {
                             "busy" => ICE,
@@ -855,8 +910,11 @@ impl App {
                     );
                     if s != "asleep" && r["timed"] == true && r["connected"] != true {
                         let rct = rect(x(0.88), y - 6., 72., 31.);
-                        let b =
-                            ui.interact(rct, Id::unique(("hold", r["id"].as_u64())), Sense::click());
+                        let b = ui.interact(
+                            rct,
+                            Id::unique(("hold", r["id"].as_u64())),
+                            Sense::click(),
+                        );
                         title(
                             &p,
                             rct.left() + 6.,
@@ -1243,7 +1301,7 @@ impl App {
         };
         if self.tab == 1 {
             heading(ui, "Connect one tool.");
-            ui.label("Scan local settings and choose a trusted MCP server that can restart without losing work. Keep browser sessions and long-running jobs connected directly.");
+            ui.label("Scanning leaves every tool as it is. Choose Connect to review when a tool can safely sleep.");
             ui.horizontal_wrapped(|ui| {
                 if ui.add_enabled(ready, Button::new("Scan this PC")).clicked() {
                     self.run("scan", &ctx)
@@ -1284,7 +1342,9 @@ impl App {
                         .add_enabled(ready && item["reason"] == "", Button::new(action))
                         .clicked()
                     {
-                        self.confirm = Some(item.clone())
+                        let mut request = item.clone();
+                        request["choice"] = json!("");
+                        self.confirm = Some(request)
                     }
                     label(ui, item["server"].as_str().unwrap_or("?"));
                     ui.label(format!(
@@ -1578,16 +1638,49 @@ impl App {
                 ui.set_width(405.);
                 ui.heading("Review change");
                 ui.label(msg);
+                let mut choice = v["choice"].as_str().unwrap_or("").to_owned();
+                let pick = v["mode"] == "direct" && op.is_empty();
+                if pick {
+                    ui.add_space(10.);
+                    ui.strong("Can this tool restart without losing work?");
+                    for (id, name, detail) in [
+                        (
+                            "automatic",
+                            "Automatic",
+                            "Sleep only if the tool declares it can restart safely.",
+                        ),
+                        (
+                            "reviewed",
+                            "On demand",
+                            "I checked that restarting this tool is safe.",
+                        ),
+                        (
+                            "connected",
+                            "Keep connected",
+                            "Keep this session open until the client disconnects.",
+                        ),
+                    ] {
+                        ui.radio_value(&mut choice, id.to_owned(), name);
+                        ui.label(detail);
+                    }
+                    ui.label("Unsure? Cancel to leave the tool unchanged.");
+                    if let Some(dialog) = self.confirm.as_mut() {
+                        dialog["choice"] = json!(choice);
+                    }
+                }
                 ui.horizontal(|ui| {
                     if ui.button("Cancel").clicked() {
                         self.confirm = None
                     }
-                    if ui.button("Confirm").clicked() {
+                    if ui
+                        .add_enabled(!pick || !choice.is_empty(), Button::new("Confirm"))
+                        .clicked()
+                    {
                         self.confirm = None;
                         if op.is_empty() {
                             self.run(
                                 &format!(
-                                    "change:{}:{}",
+                                    "change:{}:{}:{choice}",
                                     v["token"].as_str().unwrap_or(""),
                                     self.delay
                                 ),
@@ -1875,6 +1968,46 @@ mod tests {
         assert_eq!(memory_label(&json!(247.26)), "259 MB");
         assert_eq!(memory_label(&json!(0)), "0 MB");
         assert_eq!(memory_label(&V::Null), "—");
+    }
+    #[test]
+    fn activity_never_uses_server_text_as_a_reason() {
+        let row =
+            json!({"state":"awake", "connected":true,"awake_reason":"fake://private-fixture"});
+        assert_eq!(activity_reason(&row, false).0, "Connected");
+        let row = json!({"state":"awake", "connected":true,"awake_reason":"page","page_left":455});
+        assert_eq!(activity_reason(&row, true).1, "8 min left");
+        let ctx = Context::default();
+        setup(&ctx);
+        let _ = ctx.run_pass(RawInput::default(), |ctx| {
+            for (compact, width) in [(true, 780.0f32), (false, 1080.0f32)] {
+                for code in [
+                    "request",
+                    "starting",
+                    "review",
+                    "kept",
+                    "protected",
+                    "subscription",
+                    "connected",
+                    "page",
+                    "idle",
+                ] {
+                    let row = json!({"state":"awake","awake_reason":code,"page_left":86400});
+                    let (reason, detail) = activity_reason(&row, compact);
+                    let p = ctx.debug_painter();
+                    let available = width * 0.92 * (0.735 - 0.57) - 6.;
+                    let title = p.layout_no_wrap(
+                        reason.clone(),
+                        bold(if compact { 14. } else { 16. }),
+                        MINT,
+                    );
+                    let note = p.layout_no_wrap(detail, FontId::proportional(13.), DIM);
+                    assert!(
+                        title.size().x < available && note.size().x < available,
+                        "{reason} at {width}"
+                    );
+                }
+            }
+        });
     }
     #[test]
     fn dashboard_labels_and_navigation_fit() {

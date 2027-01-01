@@ -390,6 +390,7 @@ def live_lists(tmp_path, monkeypatch, request):
     data.pop('resources/list', None)  # force live pages instead of aggregated discovery
     catalog.write_text(json.dumps(data))
     s = Session(tmp_path, idle=1)
+    s.other = []
     try:
         init(s)
         yield s
@@ -451,4 +452,199 @@ def test_cursor_expiry_preserves_subscription(live_lists):
     assert 'first page' in s.call('resources/list', {'cursor': page['nextCursor']})['error']['message']
     assert s.pidfile.read_text() == pid
     assert 'result' in s.call('resources/unsubscribe', {'uri': 'fake://a'})
+    assert until(lambda: not s.child_alive())
+
+
+def _nap(s):
+    (s.home / 'nap.json').write_text(json.dumps({'requested_at': time.time(), 'min_idle_seconds': 0}))
+
+
+def _reason(s, expected, timeout=7):
+    # Windows venv launchers can start a second interpreter with its own PID.
+    # Accept only the gateway or a direct child in this test's private profile.
+    path = s.home / 'gateways' / f'{s.proc.pid}.json'
+    def observed():
+        nonlocal path
+        if not path.exists() and not os.environ.get('SLEEPY_TEST_BINARY'):
+            for child in psutil.Process(s.proc.pid).children():
+                candidate = s.home / 'gateways' / f'{child.pid}.json'
+                if candidate.exists():
+                    path = candidate
+                    break
+        try:
+            text = path.read_text(encoding='utf8')
+            record = json.loads(text)
+        except (OSError, ValueError):
+            return False
+        assert 'private-fixture' not in text and 'fake://' not in text
+        return record.get('awake_reason') == expected
+    assert until(observed, timeout), expected
+    return json.loads(path.read_text(encoding='utf8'))
+
+
+def _guard(s, name, key='private-fixture-A'):
+    return s.call('tools/call', {'name': name, 'arguments': {'key': key}}, timeout=12)
+
+
+def test_guard_two_handles_overlap_and_last_release_allows_sleep(live_lists):
+    s = live_lists
+    assert 'result' in _guard(s, 'guard_open')
+    _reason(s, 'protected')
+    pid = s.pidfile.read_text()
+    # Submit a nap while a second resource is opening. Its sibling must stay live.
+    s.send({'method': 'tools/call', 'id': 83, 'params': {'name': 'guard_open',
+            'arguments': {'key': 'private-fixture-B'}}})
+    _nap(s)
+    assert 'result' in s.wait(lambda r: r.get('id') == 83, timeout=10)
+    assert 'result' in _guard(s, 'guard_close')
+    _nap(s)
+    time.sleep(5.6)
+    assert s.child_alive() and s.pidfile.read_text() == pid
+    _reason(s, 'protected')
+    assert 'result' in _guard(s, 'guard_close', 'private-fixture-B')
+    assert until(lambda: not s.child_alive())
+    assert 'result' in s.call('tools/call', {'name': 'echo'})
+    assert s.pidfile.read_text() != pid
+    assert not any('private-fixture-' in json.dumps(msg) for msg in s.other)
+
+
+def test_guard_cancelled_open_only_releases_after_cleanup(live_lists):
+    s = live_lists
+    s.send({'method': 'tools/call', 'id': 84, 'params': {'name': 'guard_cancel',
+            'arguments': {'key': 'private-fixture-cancel'}}})
+    assert until(lambda: 'reserved private-fixture-cancel' in s.events.read_text())
+    pid = s.pidfile.read_text()
+    _reason(s, 'request')
+    s.send({'method':'notifications/cancelled', 'params': {'requestId':84}})
+    assert until(lambda: 'cleanup pending' in s.events.read_text())
+    _nap(s)
+    _reason(s, 'protected')
+    time.sleep(5.6)
+    assert s.child_alive() and s.pidfile.read_text() == pid
+    Path(str(s.events) + '.clean').touch()
+    assert until(lambda: 'released private-fixture-cancel' in s.events.read_text())
+    assert until(lambda: not s.child_alive())
+
+
+def test_guard_failed_open_releases_after_cleanup(live_lists):
+    s = live_lists
+    assert 'error' in _guard(s, 'guard_failed')
+    log = s.events.read_text()
+    assert log.index('reserved') < log.index('cleanup complete') < log.index('released')
+    assert until(lambda: not s.child_alive())
+
+
+def test_guard_ambiguous_message_prevents_automatic_and_forced_sleep(live_lists):
+    s = live_lists
+    assert 'result' in s.call('tools/call', {'name':'ambiguous'})
+    _reason(s, 'protected')
+    _nap(s)
+    time.sleep(5.6)
+    assert s.child_alive()
+
+
+def test_guard_reasons_follow_live_holds_without_raw_values(live_lists):
+    s = live_lists
+    page = s.call('resources/list')['result']
+    row = _reason(s, 'page')
+    assert 880 <= row['next_page_seconds'] <= 900
+    assert page['nextCursor'] not in json.dumps(row)
+    assert 'result' in s.call('resources/subscribe', {'uri':'fake://private-fixture'})
+    _reason(s, 'subscription')
+    assert 'result' in s.call('resources/unsubscribe', {'uri':'fake://private-fixture'})
+    _reason(s, 'page')
+    assert 'result' in s.call('resources/list', {'cursor': page['nextCursor']})
+    assert until(lambda: not s.child_alive())
+
+
+def test_barrier_race_does_not_open_unprotected(live_lists):
+    s = live_lists
+    assert 'result' in _guard(s, 'deferred_open')
+    pid = s.pidfile.read_text()
+    # Wake the worker and request shutdown together, after the parent call
+    # has already completed. Either shutdown wins or a protected open wins.
+    Path(str(s.events) + '.go').touch()
+    _nap(s)
+    ack = 'background open acknowledged'
+    assert until(lambda: ack in s.events.read_text() or not s.child_alive(), 5)
+    if ack in s.events.read_text():
+        time.sleep(1.6)
+        assert s.child_alive() and s.pidfile.read_text() == pid
+        _reason(s, 'protected')
+        assert 'result' in _guard(s, 'guard_close')
+        _nap(s)
+        assert until(lambda: not s.child_alive())
+    else:
+        assert not s.child_alive()
+    assert 'result' in _guard(s, 'echo')
+
+
+def test_barrier_server_prompt_outlives_original_request(live_lists):
+    s = live_lists
+    s.send({'method':'tools/call','id':88,'params':{'name':'orphan_prompt'}})
+    msg = s.wait(lambda m:m.get('method') == 'sampling/createMessage', 8)
+    assert 'result' in s.wait(lambda m:m.get('id') == 88, 8)
+    _nap(s)
+    _reason(s,'request')
+    time.sleep(5.6)
+    assert s.child_alive()
+    s.send({'id':msg['id'],'result':{'role':'assistant','content':{'type':'text','text':'ok'}}})
+    assert until(lambda: not s.child_alive())
+
+
+@pytest.mark.skipif(not os.environ.get('SLEEPY_TEST_BINARY'), reason='Windows per-process user controls')
+def test_barrier_user_hold_is_independent_from_handle(live_lists):
+    s = live_lists
+    assert 'result' in _guard(s, 'guard_open')
+    order = s.home / 'orders' / f'{s.proc.pid}.json'
+    order.parent.mkdir(exist_ok=True)
+    order.write_text(json.dumps({'at':time.time(),'keep_until':time.time()+900,'sleep':False}))
+    _reason(s,'user')
+    assert 'result' in _guard(s,'guard_close')
+    order.write_text(json.dumps({'at':time.time(),'sleep':True}))
+    _nap(s)
+    time.sleep(2)
+    assert s.child_alive()
+    _reason(s,'user')
+    order.write_text(json.dumps({'at':time.time(),'keep_until':0,'sleep':False}))
+    assert until(lambda:not s.child_alive())
+
+
+@pytest.mark.parametrize('stateful', [False, True])
+def test_safety_startup_direct_or_kept(tmp_path, monkeypatch, stateful):
+    binary = os.environ.get('SLEEPY_TEST_BINARY')
+    if binary:
+        original = gateway_argv
+        monkeypatch.setattr(sys.modules[__name__], 'gateway_argv',
+                            lambda idle, *extra: [binary, *original(idle, *extra)[4:]])
+    s = Session(tmp_path, idle=1, prebuilt=stateful, stateful=stateful)
+    s.other = []
+    try:
+        init(s)
+        assert 'result' in _guard(s, 'guard_open')
+        assert 'result' in _guard(s, 'guard_close')
+        _reason(s, 'kept' if stateful else 'connected')
+        _nap(s)
+        time.sleep(1.8)
+        assert s.child_alive()
+        assert not any('private-fixture-' in json.dumps(msg) for msg in s.other)
+    finally:
+        s.close()
+
+
+@pytest.mark.parametrize('live_lists', [8], indirect=True)
+def test_two_cursor_deadlines_and_retry(live_lists):
+    s = live_lists
+    assert s.call('resources/list')['result']['nextCursor'] == 'p2'
+    pid = s.pidfile.read_text()
+    time.sleep(4)
+    assert s.call('resources/list', {'second': True})['result']['nextCursor'] == 'other'
+    assert 'error' in s.call('resources/list', {'cursor': 'p2', 'fail': True})
+    (s.home / 'nap.json').write_text(json.dumps({'requested_at': time.time(), 'min_idle_seconds': 0}))
+    time.sleep(5)
+    late = s.call('resources/list', {'cursor': 'p2'})
+    assert 'first page' in late['error']['message']
+    assert s.call('resources/list', {'cursor': 'other'})['result']['nextCursor'] == 'last'
+    assert s.call('resources/list', {'cursor': 'last'})['result']['resources'][0]['name'] == 'last'
+    assert s.pidfile.read_text() == pid
     assert until(lambda: not s.child_alive())

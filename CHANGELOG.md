@@ -2,7 +2,13 @@
 
 [Download the Windows app](https://github.com/ZeroFoundryAI/SleepyRAM/releases/latest) · [Update an existing setup](desktop/README.md#update-the-windows-app) · [All releases](https://github.com/ZeroFoundryAI/SleepyRAM/releases)
 
-## What changed in v0.1.5
+## What changed in v0.2.0
+
+- Choose when a new Windows connection can sleep. Scanning leaves settings alone. Existing connections keep their saved options.
+- See what’s keeping a server awake, including requests, subscriptions and unfinished pages.
+- Cooperating servers can [ask for protection](docs/session-holds.md) before opening a resource. Both gateways acknowledge the request and wait for cleanup before letting the server sleep.
+
+### Windows and dependency updates
 
 - Find SleepyRAM on the taskbar by its mint memory chip and violet sleep cap.
 - The Windows dashboard, compact view and widget use the same colors and type. The labels still tell you which tools are awake, working or asleep.

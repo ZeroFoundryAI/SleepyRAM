@@ -542,7 +542,37 @@ pub fn migrate_all(agent: &str, confirm: bool) -> Result<V> {
     }
     Ok(json!({"count":entries.len(),"saved":confirm}))
 }
-pub fn apply(token: &str, idle: u64) -> Result<V> {
+// New approvals bind to the exact saved launcher and settings. A changed
+// launcher stays connected until the user reviews it again.
+pub fn reviewed(flags: &[String], argv: &[String], stamp: &str) -> bool {
+    scan().into_iter().any(|x| {
+        let Some(sep) = x.args.iter().position(|s| s == "--") else {
+            return false;
+        };
+        if x.mode != "managed" || x.args[..sep] != *flags || x.args[sep + 1..] != *argv {
+            return false;
+        }
+        let Some(doc) = fs::read_to_string(&x.file)
+            .ok()
+            .and_then(|s| parse(&s, &x.fmt))
+        else {
+            return false;
+        };
+        let Some(original) = at(&doc, &x.keys) else {
+            return false;
+        };
+        let mut options = x.args.clone();
+        let Some(i) = options[..sep].iter().position(|s| s == "--review") else {
+            return false;
+        };
+        if i + 1 >= sep {
+            return false;
+        }
+        options[i + 1].clear();
+        hash(modified(original, &x.cmd, &options).to_string()) == stamp
+    })
+}
+pub fn apply(token: &str, idle: u64, choice: &str) -> Result<V> {
     let base = root()?;
     fs::create_dir_all(&base).map_err(|_| "Cannot create local folder")?;
     let lock = fs::OpenOptions::new()
@@ -609,7 +639,24 @@ pub fn apply(token: &str, idle: u64) -> Result<V> {
             "--".into(),
             cmd,
         ];
+        let split = argv.len() - 2;
+        match choice {
+            "connected" => {
+                argv.insert(split, "--stateful".into());
+            }
+            "automatic" | "reviewed" => {
+                if choice == "automatic" {
+                    argv.insert(split, "--automatic".into());
+                }
+                argv.splice(split..split, ["--review".into(), String::new()]);
+            }
+            _ => return Err("Choose a sleep mode first.".into()),
+        }
         argv.extend(args);
+        if choice != "connected" {
+            argv[split + 1] =
+                hash(modified(original, &target.to_string_lossy(), &argv).to_string());
+        }
         modified(original, &target.to_string_lossy(), &argv)
     };
     let rendered = render(&text, &x, &desired)?;

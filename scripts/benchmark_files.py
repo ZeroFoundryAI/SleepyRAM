@@ -226,7 +226,7 @@ def run(pair, managed):
             # A slow parallel wake can outlast the first server's idle timer.
             # Verify the full server count for direct vs managed trials.
             if not options.compare_exe:
-                assert after == count
+                assert after == count, (after, count, wake, idle)
             return dict(
                 servers_after_wake=after,
                 pair=pair,
@@ -246,7 +246,16 @@ def run(pair, managed):
                 c.p.stdin.close()
             for c in clients:
                 c.p.wait(12)
-            assert not psutil.wait_procs(list(known), timeout=4)[1]
+            # Once a console closes Windows can deny a new wait handle.
+            # Poll the recorded process identities, including creation times,
+            # so neither a lingering child nor a recycled PID is overlooked.
+            deadline = time.monotonic() + 4
+            while True:
+                remaining = [p for p in known if p.is_running()]
+                if not remaining:
+                    break
+                assert time.monotonic() < deadline, [p.pid for p in remaining]
+                time.sleep(0.05)
 
 
 record = dict(

@@ -43,7 +43,7 @@ Start with a read-only file server your agent already uses. Keep remote tools co
 
 1. Ask your agent to read a small file. Check the answer, then close the agent.
 2. Open the [verified Windows app](#verify) and choose **Connect tools → Scan this PC**. Scanning reads settings without starting any tools.
-3. Check the agent and server name. Choose **1 min** for this test, then **Connect** and confirm. SleepyRAM backs up the settings first.
+3. Check the agent and server name. Choose **1 min** for this test, then **Connect → On demand**. Confirm only if the tool can restart safely. SleepyRAM backs up the settings first.
 4. Reopen the agent and read the file again. Watch **Activity** until the tool goes to sleep.
 5. Ask the agent to read a different file through that tool. Watch it wake up and check the answer.
 
@@ -51,7 +51,11 @@ You can leave Auto off. To undo the change, close the agent, scan again and choo
 
 SleepyRAM works with local MCP servers your agent runs over standard input and output (stdio). You can use it with Claude Code, Codex, Cursor, Gemini CLI and VS Code. Setup varies by client. [Check your client](docs/agents.md) or [see which tools to leave alone](GUIDE.md#which-connections-should-stay-direct).
 
-## What's new in v0.1.5?
+## What's new in v0.2.0?
+
+**Activity** tells you why a tool is awake. You can see when a request is running, a session is protected or a list is waiting for its next page. A manual nap respects those protections.
+
+Choose **Automatic** to let a tool declare that it can restart safely. Choose **On demand** if you’ve checked that yourself. **Keep connected** keeps the session open until the client disconnects. If you’re unsure, cancel and leave the tool as it is. [See how each option works](docs/session-holds.md).
 
 The Windows app has a new pixel icon with a violet sleep cap. The dashboard and widget use mint for active tools and lavender for sleeping ones. Memory readings now use MB and GB. If you already use SleepyRAM, [update the copy your tools run](desktop/README.md#update-the-windows-app).
 

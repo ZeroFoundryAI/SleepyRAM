@@ -54,11 +54,11 @@ fn command(args: &[String]) -> runtime::Result<serde_json::Value> {
         let rows:Vec<_>=all.as_array().unwrap().iter().filter(|v|v["agent"]==agent && v["server"]==server && v["mode"]==mode).collect();
         if rows.len()!=1{return Err("Expected one matching server. Scan again.".into())}
         if !args.iter().any(|s|s=="--yes"){return Err("Review scan first and add --yes to confirm.".into())}
-        setup::apply(rows[0]["token"].as_str().unwrap(),flag("--idle").unwrap_or("600").parse().map_err(|_|"Invalid idle time")?)
+        setup::apply(rows[0]["token"].as_str().unwrap(),flag("--idle").unwrap_or("600").parse().map_err(|_|"Invalid idle time")?,flag("--sleep-mode").unwrap_or("reviewed"))
       }
       "policy"=>runtime::set_priority(args.get(1).ok_or("Missing priority")?,false).map(|_|json!("Saved")),
       "auto"|"focus"|"hold"|"release"|"nap"=>controls::execute(&args.join(":")),
-      "--help"|"-h"=>Ok(json!("SleepyRAM [--grid | --widget] [--demo] | worker-pool --workers N --tools NAME[,NAME] -- EXE [ARGS] | agents | scan | status | advice-mcp | mcp [--allow-unload] | capacity | measure | audit DIR | compare | /sleepyram [--threads N --ram MiB --vram MiB] (alias: advise) | refresh --agent ID --server NAME --yes |  plan FILE [--apply] | apply/restore/migrate --agent ID --server NAME [--idle 600] --yes | auto local/codex/off | history on/off/status | --resume-local | focus manual/window/game/off | policy normal/below_normal/idle | nap | hold/release PID")),
+      "--help"|"-h"=>Ok(json!("SleepyRAM [--grid | --widget] [--demo] | worker-pool --workers N --tools NAME[,NAME] -- EXE [ARGS] | agents | scan | status | advice-mcp | mcp [--allow-unload] | capacity | measure | audit DIR | compare | /sleepyram [--threads N --ram MiB --vram MiB] (alias: advise) | refresh --agent ID --server NAME --yes |  plan FILE [--apply] | apply/restore/migrate --agent ID --server NAME [--idle 600] [--sleep-mode automatic|reviewed|connected] --yes | auto local/codex/off | history on/off/status | --resume-local | focus manual/window/game/off | policy normal/below_normal/idle | nap | hold/release PID")),
       _=>Err("Unknown option. Use --help.".into())
     }
 }

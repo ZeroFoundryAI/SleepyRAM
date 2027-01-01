@@ -29,6 +29,7 @@ print to stdout except protocol messages. Logs go to stderr.
 import argparse
 import asyncio
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -59,6 +60,8 @@ LISTS = ('resources/list', 'resources/templates/list', 'prompts/list')
 CALLS = ('tools/call', 'resources/read', 'prompts/get', 'completion/complete',
          'resources/subscribe', 'resources/unsubscribe')
 PRIORITIES = ('normal', 'below_normal', 'idle')
+HOLD_REQUEST = 'zerofoundry.ai/sleepyram/hold'
+HOLD_NOTIFY = 'notifications/' + HOLD_REQUEST
 HEARTBEAT = 5.0
 POLL = 1.0
 STALE = 20.0
@@ -273,6 +276,7 @@ class Child:
         self.stateful = False      # keep session state until the client disconnects
         self.stay_awake = False    # direct mode: connected for the agent's whole session
         self.holds = {}
+        self.prompts = set()
         self.cursor_ttl = 900
         self.expired_cursors = {}
         self.hold_overflow = False
@@ -333,9 +337,12 @@ class Child:
                 if not isinstance(msg, dict):
                     continue
                 if 'method' in msg:
+                    if msg['method'] in (HOLD_REQUEST, HOLD_NOTIFY):
+                        await self.handle_hold(msg, proc)
+                        continue
                     if 'id' in msg:  # server -> agent request
                         if self.on_request and msg['method'] != 'ping':
-                            asyncio.create_task(self.on_request(self, msg))
+                            await self.on_request(self, msg)
                         else:
                             await self.answer_locally(msg)
                     elif self.on_notify:
@@ -420,7 +427,59 @@ class Child:
                 await self.stop()
 
     def keep_up(self):
-        return self.stay_awake or self.stateful or bool(self.subscriptions or self.holds) or self.hold_overflow
+        return (self.stay_awake or self.stateful or self.hold_overflow
+                or bool(self.subscriptions or self.holds or self.prompts or self.pending))
+
+    def awake_reason(self):
+        # Called on the event loop so the snapshot never races a hold change.
+        if not self.alive():
+            return 'asleep', None
+        if self.lock.locked():
+            return 'starting', None
+        if self.active or self.prompts or self.pending:
+            return 'request', None
+        if self.stateful:
+            return 'kept', None
+        if self.stay_awake:
+            return 'connected', None
+        if self.subscriptions:
+            return 'subscription', None
+        if self.hold_overflow or None in self.holds.values():
+            return 'protected', None
+        if self.holds:
+            return 'page', max(0, math.ceil(min(self.holds.values()) - time.monotonic()))
+        return 'idle', None
+
+    def idle_after_cleanup(self):
+        self.last_call = time.time()
+        if not self.active and self.alive() and not self.keep_up():
+            self.arm_timer()
+
+    async def handle_hold(self, msg, proc):
+        # No await between checking the generation, pinning and writing the ACK.
+        # stop() detaches proc before its first await. A stale child gets no ACK.
+        if proc is not self.proc or not self.alive():
+            return
+        params = msg.get('params')
+        request = msg['method'] == HOLD_REQUEST and type(msg.get('id')) in (int, str)
+        if request and (self.on_request is None or self.lock.locked()):
+            # Initial discovery can be interrupted and can never promise a session.
+            await self.send({'id': msg['id'], 'error': {'code': -32603,
+                             'message': 'Wait for startup to finish before opening a resource.'}})
+            return
+        valid = request or (msg['method'] == HOLD_NOTIFY and 'id' not in msg)
+        if (not valid or not isinstance(params, dict) or not isinstance(params.get('active'), bool)
+                or not isinstance(params.get('key'), str) or not params['key']):
+            self.hold_overflow = True  # ambiguous state, keep this process connected
+        else:
+            self.set_hold('handle', params['key'], params['active'])
+        self.idle_after_cleanup()
+        if 'id' in msg:
+            if self.hold_overflow:
+                reply = {'error': {'code': -32602, 'message': 'Protection unavailable. Do not open the resource.'}}
+            else:
+                reply = {'result': {'active': params['active']}}
+            await self.send({'id': msg['id'], **reply})
 
     def set_hold(self, scope, key, active):
         if not isinstance(key, str) or not key or self.hold_overflow:
@@ -464,6 +523,7 @@ class Child:
             if not self.alive():
                 await self.stop()
                 self.holds.clear()
+                self.prompts.clear()
                 self.hold_overflow = False
                 self.subscriptions.clear()  # a new process has none
                 try:
@@ -584,6 +644,7 @@ class Gateway:
         for key in [k for k, v in self.up_pending.items() if v[0] != child.generation]:
             del self.up_pending[key]  # requests from a server process that has since stopped
         self.up_pending[up_id] = (child.generation, msg['id'])
+        child.prompts.add(up_id)
         emit({'id': up_id, 'method': msg['method'], 'params': msg.get('params') or {}})
 
     def forget_handshake(self, proto):
@@ -592,13 +653,16 @@ class Gateway:
 
     def forward_notification(self, child, msg):
         method = msg.get('method', '')
-        if method == 'notifications/zerofoundry.ai/sleepyram/hold':
+        if method == 'notifications/cancelled':
             params = msg.get('params')
-            if isinstance(params, dict) and isinstance(params.get('active'), bool) and isinstance(params.get('key'), str) and params['key']:
-                child.set_hold('handle', params['key'], params['active'])
-                if not child.active and child.alive() and not child.keep_up():
-                    child.last_call = time.time()
-                    child.arm_timer()
+            if not isinstance(params, dict):
+                return
+            rid = params.get('requestId')
+            for key, entry in list(self.up_pending.items()):
+                if entry == (child.generation, rid):
+                    self.up_pending.pop(key, None)
+                    child.prompts.discard(key)
+                    child.idle_after_cleanup()
             return
         if method == 'notifications/progress':
             token = (msg.get('params') or {}).get('progressToken')
@@ -631,6 +695,10 @@ class Gateway:
             await self.child.send(reply)
         except Exception:
             pass
+        finally:
+            if self.child.generation == entry[0]:
+                self.child.prompts.discard(msg['id'])
+                self.child.idle_after_cleanup()
 
     # agent -> server
     async def handle(self, msg):
@@ -724,12 +792,14 @@ class Gateway:
         return False
 
     # PCGuvnah coordination
-    def heartbeat(self):
+    def heartbeat(self, snapshot):
         child = self.child
-        state = 'busy' if child.active else ('awake' if child.alive() else 'asleep')
+        reason, seconds = snapshot
+        state = 'busy' if reason in ('request', 'starting') else ('asleep' if reason == 'asleep' else 'awake')
         record = {
             'client': child.client, 'server': child.name, 'scope': child.scope, 'gateway_pid': os.getpid(),
             'child_pid': child.pid, 'state': state, 'in_flight': child.active,
+            'awake_reason': reason, 'next_page_seconds': seconds,
             'idle_seconds': round(child.idle_seconds(), 1) if child.alive() else None,
             'last_call_at': child.last_call, 'rss_bytes': tree_rss(child.pid) if child.alive() else 0,
             'priority': child.priority, 'updated_at': time.time(), 'version': VERSION,
@@ -762,6 +832,7 @@ class Gateway:
     async def control_loop(self):
         start_nap = read_json(state_dir() / 'nap.json') or {}
         self.last_nap = start_nap.get('requested_at')  # never act on a request older than this gateway
+        prior_reason = None
         beat = time.monotonic() - HEARTBEAT + 1.5  # first heartbeat after the agent's first answer
         while True:
             try:
@@ -780,9 +851,11 @@ class Gateway:
                         min_idle = 60
                     min_idle = max(0, min(int(min(min_idle, 86400)), 86400))
                     await self.child.nap(min_idle)
-                if time.monotonic() - beat >= HEARTBEAT:
+                snapshot = self.child.awake_reason()
+                if time.monotonic() - beat >= HEARTBEAT or snapshot[0] != prior_reason:
                     beat = time.monotonic()
-                    await asyncio.to_thread(self.heartbeat)
+                    await asyncio.to_thread(self.heartbeat, snapshot)
+                    prior_reason = snapshot[0]
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
@@ -842,6 +915,8 @@ async def pipe_session(child, first_line, catalog):
             msg = json.loads(line)
         except ValueError:
             return
+        if isinstance(msg, dict) and msg.get('method') in (HOLD_REQUEST, HOLD_NOTIFY):
+            return msg
         if not isinstance(msg, dict) or 'method' in msg or 'result' not in msg:
             return
         method = learn['asked'].pop(json.dumps(msg.get('id')), None)
@@ -870,7 +945,10 @@ async def pipe_session(child, first_line, catalog):
 
     async def down():
         while line := await child.proc.stdout.readline():
-            watch_down(line)
+            hold = watch_down(line)
+            if hold is not None:
+                await child.handle_hold(hold, child.proc)
+                continue
             sys.stdout.buffer.write(line)
             sys.stdout.buffer.flush()
 

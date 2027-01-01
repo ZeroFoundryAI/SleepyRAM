@@ -1,3 +1,25 @@
+## Choose when a tool can sleep
+
+Scanning never starts a server. Leave an unfamiliar tool alone until you’ve checked it. Remote servers, browser sessions and tools that keep important state can stay directly connected.
+
+| Windows setup | What happens |
+| --- | --- |
+| Automatic | Starts connected. Sleep requires a supported handshake, a complete tool list and an explicit restart declaration. |
+| On demand | You’ve checked that a restart is safe. The gateway can sleep after a supported handshake and discovery, unless the server declares otherwise. |
+| Keep connected | Preserves the session after startup until the client disconnects. A server declaration cannot override your choice. |
+
+For new connections, use `--sleep-mode automatic`, `--sleep-mode reviewed` or `--sleep-mode connected` with the Windows apply command. As before, using apply with explicit confirmation and no mode means you reviewed the tool. To change a choice, close the client, restore the direct launch and connect it again. A change to a newly reviewed settings entry keeps it connected until you review it again. Existing launchers retain their behavior until you reconnect them.
+
+### For server authors
+
+Only declare restart safety if stopping between calls cannot lose user work. The Windows gateway recognizes this optional initialization capability.
+
+```json
+{"capabilities":{"tools":{},"experimental":{"ai.zerofoundry.sleepyram/stateless":true}}}
+```
+
+Automatic mode treats a missing declaration as unknown. A false value, a string instead of a boolean or another experimental capability prevents automatic sleep. Use a direct connection for tunnels and other live sessions unless you have tested protection end to end. Maverick SSH compatibility has not been verified.
+
 ## Keeping a live server awake between calls
 
 The Windows and Python stdio gateways protect live pages automatically. When a list response contains a nonempty string `nextCursor`, the gateway keeps that process alive through idle timeouts and nap requests. A successful continuation consumes the cursor and protects the next one, if present. An error leaves the original deadline in place for retries. This covers tools, resources, resource templates and prompts. Cached discovery that already combined all pages needs no hold.
@@ -8,16 +30,36 @@ After the deadline the cursor stops blocking sleep. If normal idle time has alre
 
 The gateway tracks distinct (method, cursor) pairs, so clients sharing the same cursor share one hold. A server can still expire its own cursors. No hold protects against a crash or client disconnect.
 
-### Experimental notification for server authors
+### Why is the server awake?
 
-A cooperating server can send this private SleepyRAM extension before opening a handle on a managed connection. Use a unique opaque key per live handle. Avoid secrets.
+Activity distinguishes startup, an active request, a subscription, an unfinished page, a protected session, and a connection you chose to keep. With multiple pages, the countdown shows the next bookmark to expire. A second bookmark can still prevent sleep when the first one expires. Older gateways may only show “Connected.”
+
+The heartbeat reports a fixed reason code and, for a bookmark, the remaining seconds. A reason never includes a cursor, resource address or handle key. “Session protected” describes a hold, not a claim that a particular resource such as an SSH tunnel is open.
+
+### Experimental protection for server authors
+
+When a server can open a resource independently of a tool call, use the acknowledged extension below. Enable it only with gateways known to support it. Older gateways can forward unrecognized requests to the agent. For a server without this agreement, keep the connection direct or stateful.
+
+1. Wait until initialization is complete. Choose a distinct opaque key per open resource. Never use credentials, URLs, file names or connection strings. Send this private server-to-gateway request before opening anything.
 
 ```json
-{"jsonrpc":"2.0","method":"notifications/zerofoundry.ai/sleepyram/hold","params":{"key":"window-1","active":true}}
+{"jsonrpc":"2.0","id":17,"method":"zerofoundry.ai/sleepyram/hold","params":{"key":"window-1","active":true}}
 ```
 
-After cleanup, send the same notification with `active` set to `false`. Release it even if opening failed. Cancellation alone does not indicate that cleanup finished. Repeated holds for one key are idempotent. Releasing a key cannot override another key, subscription or stateful mode. Once all holds clear, normal idle behavior resumes.
+2. Wait for the matching successful response on the same connection. The gateway records protection before replying. If a nap wins first, the server receives no acknowledgement. On timeout, error or disconnect, do not open the resource.
 
-Enable this only for gateways known to support it. There is no acknowledgement or standard MCP negotiation. Send it during an active call before creating state. Keep direct or stateful mode for critical sessions. The gateway limits tracking to 256 distinct keys and cursors combined, up to 4096 UTF-8 bytes each. Exceeding either bound keeps this process connected until disconnect.
+```json
+{"jsonrpc":"2.0","id":17,"result":{"active":true}}
+```
 
-Run `python -m pytest tests/test_sleepy_gateway.py -k "cursor or handle_survives"` with the test dependencies installed. Repeat with `SLEEPY_TEST_BINARY` set to the absolute path of a freshly built Windows executable to test both implementations.
+3. Keep the protection through the entire lifetime of the resource. A failed or cancelled open still needs cleanup. After cleanup completes, release the same key using a fresh request ID and wait for the matching false result. Do not reuse a key while a release is outstanding.
+
+```json
+{"jsonrpc":"2.0","id":18,"method":"zerofoundry.ai/sleepyram/hold","params":{"key":"window-1","active":false}}
+```
+
+Reapplying an existing key is idempotent. Releasing one key preserves every other hold. After the last protection clears, normal sleep rules resume. A malformed protection message or tracking overflow keeps this process connected until disconnect. The limit is 256 keys and cursors combined, with up to 4096 UTF-8 bytes per key. A new process starts with fresh holds.
+
+The legacy notification `notifications/zerofoundry.ai/sleepyram/hold` still works during an active call. It has no acknowledgement. Use the request above for races between opening a resource and sleeping. Neither protocol protects against a crash, a forced shutdown or client disconnect.
+
+Run `python -m pytest tests/test_sleepy_gateway.py -k "cursor or handle_survives or guard or barrier or safety_startup"` with the test dependencies installed. Repeat with `SLEEPY_TEST_BINARY` set to the absolute path of a freshly built Windows executable. The timed per-process user hold test is specific to Windows.

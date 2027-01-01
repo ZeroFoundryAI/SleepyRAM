@@ -59,6 +59,23 @@ fn row(g: &Value, now: f64, exists: impl FnOnce(u32) -> bool) -> Option<Value> {
     {
         return None;
     }
+    // Heartbeats are untrusted. Copy only fixed reason codes and a bounded
+    // countdown, never identifiers or server-supplied text into Activity.
+    let reason = match g["awake_reason"].as_str() {
+        Some(
+            code @ ("request" | "starting" | "protected" | "subscription" | "page" | "kept"
+            | "review" | "connected" | "user" | "idle"),
+        ) => Some(code),
+        _ => None,
+    };
+    let page_left = if reason == Some("page") {
+        g["next_page_seconds"]
+            .as_u64()
+            .filter(|n| *n <= 86400)
+            .map(|n| n.saturating_sub(age.max(0.) as u64))
+    } else {
+        None
+    };
     let connected = g["mode"] == "connected";
     let idle = g["idle_seconds"].as_f64().unwrap_or(0.).max(0.);
     let rss = if state == "asleep" {
@@ -69,7 +86,7 @@ fn row(g: &Value, now: f64, exists: impl FnOnce(u32) -> bool) -> Option<Value> {
     Some(
         json!({"id":pid,"server":g["server"].as_str()?.chars().take(160).collect::<String>(),
         "client":g["client"].as_str().unwrap_or("Local").chars().take(90).collect::<String>(),
-        "state":state,"connected":connected,"mib":rss,"idle":idle as u64,
+        "state":state,"connected":connected,"awake_reason":reason,"page_left":page_left,"mib":rss,"idle":idle as u64,
         "timed":g["kept_until"].is_number(),"held":(g["kept_until"].as_f64().unwrap_or(0.)-now).max(0.).ceil() as u64,
         "priority":if g["priority_confirmed"]==true{g["priority"].as_str()}else{None},
         "eligible":state=="awake" && !connected && idle>=60.0 && g["kept_until"].as_f64().unwrap_or(0.)<=now}),
@@ -225,6 +242,12 @@ pub fn fixture() -> Value {
     {
         rows.push(json!({"id":i,"server":name,"client":client,"state":state,"mib":mib,"idle":if i==3{124}else{0},"eligible":i==3,"connected":i==2,"timed":i!=2,"held":0}))
     }
+    rows[0]["awake_reason"] = json!("request");
+    rows[2]["awake_reason"] = json!("protected");
+    rows[3]["awake_reason"] = json!("page");
+    rows[3]["page_left"] = json!(455);
+    rows[3]["connected"] = json!(true);
+    rows[3]["eligible"] = json!(false);
     let traces = [
         [0, 0, 1, 2, 1, 1, 1, 1, 1, 1, 2],
         [1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0],
@@ -284,6 +307,21 @@ mod tests {
             assert!(!expired_file(modified, now));
         }
         assert!(!expired_file(None, 999.0));
+    }
+    #[test]
+    fn reasons_are_bounded_and_redacted() {
+        let mut g = json!({"gateway_pid":9,"updated_at":100,"server":"Demo","state":"awake",
+            "mode":"connected","awake_reason":"page","next_page_seconds":490,"cursor":"private-fixture"});
+        let v = row(&g, 110., |_| true).unwrap();
+        assert_eq!(v["page_left"], 480);
+        assert_eq!(v["awake_reason"], "page");
+        assert!(!v.to_string().contains("private-fixture"));
+        g["next_page_seconds"] = json!(86401);
+        assert!(row(&g, 110., |_| true).unwrap()["page_left"].is_null());
+        g["awake_reason"] = json!("private-fixture");
+        let v = row(&g, 110., |_| true).unwrap();
+        assert!(v["awake_reason"].is_null());
+        assert!(!v.to_string().contains("private-fixture"));
     }
     #[test]
     fn gateway_contract() {

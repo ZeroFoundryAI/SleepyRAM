@@ -33,9 +33,69 @@ def send(obj):
         sys.stdout.flush()
 
 
+def protect(key, active):
+    # No resource may open until the gateway confirms protection.
+    rid = 'reservation-' + key
+    ev = threading.Event()
+    waiting[rid] = [ev, None]
+    send({'id': rid, 'method': 'zerofoundry.ai/sleepyram/hold',
+          'params': {'key': key, 'active': active}})
+    assert ev.wait(8)
+    assert waiting.pop(rid)[1] == {'active': active}
+
+
 def tool(msg):
     name = msg['params']['name']
     rid = msg['id']
+    if name in ('guard_open', 'guard_close', 'guard_failed', 'guard_cancel'):
+        key = msg['params']['arguments']['key']
+        if name != 'guard_close':
+            event('requesting ' + key)
+            protect(key, True)
+            event('reserved ' + key)
+        if name == 'guard_cancel':
+            for _ in range(200):
+                if rid in cancelled:
+                    break
+                time.sleep(0.05)
+            assert rid in cancelled
+            event('cleanup pending')
+            for _ in range(300):
+                if os.path.exists(EVENTS + '.clean'):
+                    break
+                time.sleep(0.05)
+            assert os.path.exists(EVENTS + '.clean')
+        if name != 'guard_open':
+            event('cleanup complete ' + key)
+            protect(key, False)
+            event('released ' + key)
+        else:
+            event('opened ' + key)
+        if name == 'guard_failed':
+            send({'id': rid, 'error': {'code': -32603, 'message': 'Synthetic open failed'}})
+        elif name != 'guard_cancel':
+            send({'id': rid, 'result': {'content': []}})
+        return
+    if name == 'deferred_open':
+        def after_call():
+            for _ in range(200):
+                if os.path.exists(EVENTS + '.go'):
+                    protect('private-fixture-A', True)
+                    event('background open acknowledged')
+                    return
+                time.sleep(0.02)
+        threading.Thread(target=after_call, daemon=True).start()
+        send({'id': rid, 'result': {'content': []}})
+        return
+    if name == 'orphan_prompt':
+        send({'id': 'ask-private-fixture', 'method': 'sampling/createMessage', 'params': {'messages': [], 'maxTokens': 1}})
+        send({'id': rid, 'result': {'content': []}})
+        return
+    if name == 'ambiguous':
+        send({'method': 'notifications/zerofoundry.ai/sleepyram/hold',
+              'params': {'key': 'private-fixture-key', 'active': 'invalid'}})
+        send({'id': rid, 'result': {'content': []}})
+        return
     if name in ('open_slow', 'close_handle'):
         send({'method': 'notifications/zerofoundry.ai/sleepyram/hold',
               'params': {'key': 'browser', 'active': name == 'open_slow'}})
@@ -95,7 +155,16 @@ def main():
             send({'id': msg['id'], 'result': {'supportedVersions': ['2026-07-28'],
                                               'capabilities': {'tools': {}}}})
         elif method == 'resources/list':  # two pages
-            if (msg.get('params') or {}).get('cursor') == 'p2':
+            params = msg.get('params') or {}
+            if params.get('fail'):
+                send({'id': msg['id'], 'error': {'code': -32000, 'message': 'Temporary failure'}})
+            elif params.get('second'):
+                send({'id': msg['id'], 'result': {'resources': [], 'nextCursor': 'other'}})
+            elif params.get('cursor') == 'other':
+                send({'id': msg['id'], 'result': {'resources': [], 'nextCursor': 'last'}})
+            elif params.get('cursor') == 'last':
+                send({'id': msg['id'], 'result': {'resources': [{'uri': 'fake://last', 'name': 'last'}]}})
+            elif params.get('cursor') == 'p2':
                 send({'id': msg['id'], 'result': {'resources': [{'uri': 'fake://b', 'name': 'b'}]}})
             else:
                 send({'id': msg['id'], 'result': {'resources': [{'uri': 'fake://a', 'name': 'a'}],

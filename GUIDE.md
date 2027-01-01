@@ -13,7 +13,7 @@ SleepyRAM works with local Model Context Protocol (MCP) servers that your agent 
 1. Ask your agent to read a small file you already have permission to read. Check the answer so you have a baseline. Close the agent.
 2. Open **SleepyRAM.exe → Connect tools → Scan this PC**. The scan reads known configuration files. It doesn’t start the listed servers.
 3. Find that one server. Check the executable, arguments and selected agent. Choose **1 min** for a quick test. You can also choose 5, 10 or 30 minutes. The default is 10.
-4. Choose **Connect**, or **Upgrade** for a recognized older Python launcher. Confirm the change. SleepyRAM backs up the settings file and points that entry at a stable local copy of the app.
+4. Choose **Connect → On demand** for the read-only test server you checked. Choose **Upgrade** for a recognized older Python launcher. Confirm the change. SleepyRAM backs up the settings file and points that entry at a stable local copy of the app.
 5. Reopen the agent. Ask it to read the same file through that tool. In **Activity**, watch the server finish its work and go idle.
 6. Leave the agent open. Once the server sleeps, ask for a different line from another file. Check that the agent actually calls the tool, returns the right text and wakes only that server.
 

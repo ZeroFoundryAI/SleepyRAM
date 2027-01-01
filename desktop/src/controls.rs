@@ -398,6 +398,7 @@ pub fn execute(op: &str) -> Result<V> {
         "change" => setup::apply(
             arg,
             parts.next().and_then(|s| s.parse().ok()).unwrap_or(600),
+            parts.next().unwrap_or(""),
         ),
         "widget" => {
             child("--widget")?;

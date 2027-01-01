@@ -20,6 +20,7 @@ const LISTS: [(&str, &str); 4] = [
 ];
 
 // Private server notification. Handles and cursors belong to this child only.
+const HOLD_REQUEST: &str = "zerofoundry.ai/sleepyram/hold";
 const HOLD: &str = "notifications/zerofoundry.ai/sleepyram/hold";
 
 #[derive(Default)]
@@ -58,6 +59,19 @@ impl Holds {
             }
             true
         });
+    }
+    // Only the opaque protection state and a bounded remaining time are public.
+    fn reason(&self) -> Option<(&'static str, Option<u64>)> {
+        if self.overflow || self.keys.values().any(Option::is_none) {
+            return Some(("protected", None));
+        }
+        self.keys.values().flatten().min().map(|end| {
+            let seconds = end
+                .saturating_duration_since(Instant::now())
+                .as_secs_f64()
+                .ceil() as u64;
+            ("page", Some(seconds))
+        })
     }
     fn pinned(&self) -> bool {
         self.overflow || !self.keys.is_empty()
@@ -212,13 +226,44 @@ fn protocol_selection_is_bounded() {
     assert!(!negotiated(VERSION, &json!({"protocolVersion":"unknown"})));
     assert!(!negotiated(VERSION, &V::Null));
 }
+const STATELESS: &str = "ai.zerofoundry.sleepyram/stateless";
+fn restart_allowed(caps: &V, automatic: bool) -> bool {
+    let Some(object) = caps.as_object() else {
+        return false;
+    };
+    match object.get("experimental") {
+        None => !automatic,
+        Some(V::Object(map)) if map.is_empty() => !automatic,
+        Some(V::Object(map)) => map.len() == 1 && map.get(STATELESS) == Some(&V::Bool(true)),
+        _ => false,
+    }
+}
+#[test]
+fn only_explicit_restart_declarations_enable_automatic_sleep() {
+    for caps in [json!({}), json!({"experimental":{}})] {
+        assert!(!restart_allowed(&caps, true));
+        assert!(restart_allowed(&caps, false));
+    }
+    for value in [json!(false), json!("yes"), V::Null, json!(1)] {
+        let caps = json!({"experimental":{(STATELESS):value}});
+        assert!(!restart_allowed(&caps, true) && !restart_allowed(&caps, false));
+    }
+    assert!(!restart_allowed(
+        &json!({"experimental":{(STATELESS):true,"other":true}}),
+        true
+    ));
+    assert!(restart_allowed(
+        &json!({"experimental":{(STATELESS):true}}),
+        true
+    ));
+}
 fn catalog_hello(r: &V) -> V {
     let ok = r["capabilities"].as_object().is_some_and(|c| {
-        c.iter().all(|(k, v)| {
+        c.keys().all(|k| {
             matches!(
                 k.as_str(),
                 "tools" | "resources" | "prompts" | "logging" | "completions"
-            ) || (k == "experimental" && v == &json!({}))
+            ) || (k == "experimental" && restart_allowed(&r["capabilities"], false))
         })
     });
     json!({"protocolVersion":r["protocolVersion"],"serverInfo":r["serverInfo"],"instructions":r["instructions"].as_str().unwrap_or(""),"capabilities":r["capabilities"],"cacheable":ok})
@@ -266,6 +311,8 @@ struct Gateway {
     idle: f64,
     timeout: f64,
     stateful: bool,
+    automatic: bool,
+    changed_config: bool,
     refresh: bool,
     tx: SyncSender<Event>,
     child: Option<Tree>,
@@ -279,6 +326,7 @@ struct Gateway {
     refresh_again: bool,
     list_id: String,
     pending: HashMap<String, V>,
+    prompts: HashSet<String>,
     holds: Holds,
     subscriptions: HashSet<String>,
     last: f64,
@@ -322,6 +370,7 @@ impl Gateway {
         self.refresh_again = false;
         self.list_id.clear();
         self.pending.clear();
+        self.prompts.clear();
         self.subscriptions.clear();
         self.holds.keys.clear();
         self.holds.overflow = false;
@@ -362,6 +411,9 @@ impl Gateway {
     }
     fn agent(&mut self, v: V, line: Vec<u8>) -> Result<()> {
         let m = method(&v);
+        if m.is_empty() && v.get("id").is_some() {
+            self.prompts.remove(&v["id"].to_string());
+        }
         if LISTS.iter().any(|l| l.0 == m) {
             self.holds.expire();
             if let Some(cursor) = v["params"]["cursor"].as_str() {
@@ -379,7 +431,9 @@ impl Gateway {
         }
         if self.hello.is_none() {
             let p = proto(&v);
-            self.direct = m != "initialize"
+            self.direct = self.stateful
+                || self.automatic
+                || m != "initialize"
                 || !negotiated(p, &self.cat["handshakes"][p])
                 || self.cat["handshakes"][p]["cacheable"] != true
                 || !self.cat["tools"].is_array();
@@ -416,7 +470,7 @@ impl Gateway {
             self.queued.retain(|(x, _)| x.get("id") != Some(id));
             self.queued_bytes = self.queued.iter().map(|(_, line)| line.len()).sum();
             self.pending.remove(&id.to_string());
-            if self.starting.is_some() && self.queued.is_empty() {
+            if self.starting.is_some() && self.queued.is_empty() && !self.holds.pinned() {
                 self.stop();
                 return Ok(());
             }
@@ -509,14 +563,41 @@ impl Gateway {
     fn server(&mut self, v: V, line: &[u8]) -> Result<()> {
         let m = method(&v);
         if !m.is_empty() {
-            if m == HOLD && v.get("id").is_none() {
-                if let (Some(key), Some(active)) =
-                    (v["params"]["key"].as_str(), v["params"]["active"].as_bool())
-                {
+            if m == HOLD || m == HOLD_REQUEST {
+                // This event loop owns sleep decisions. Record protection before
+                // writing an acknowledgement. A server must wait before opening.
+                let request = m == HOLD_REQUEST
+                    && (v["id"].is_string() || v["id"].is_i64() || v["id"].is_u64());
+                if request && (self.refresh || self.starting.is_some()) {
+                    return self.down(&json!({"jsonrpc":"2.0","id":v["id"],"error":{
+                        "code":-32603,"message":"Wait for startup to finish before opening a resource."
+                    }}));
+                }
+                let valid = request || (m == HOLD && v.get("id").is_none());
+                let key = v["params"]["key"].as_str().unwrap_or("");
+                let active = v["params"]["active"].as_bool();
+                if !valid || key.is_empty() || active.is_none() {
+                    self.holds.overflow = true; // ambiguous protection, fail closed
+                } else if let Some(active) = active {
                     self.holds.set("handle", key, active);
-                    self.last = now();
+                }
+                self.last = now();
+                self.last_beat = 0.;
+                if v.get("id").is_some() {
+                    let mut answer = json!({"jsonrpc":"2.0","id":v["id"]});
+                    if self.holds.overflow {
+                        answer["error"] = json!({"code":-32602,"message":"Protection unavailable. Do not open the resource."});
+                    } else {
+                        answer["result"] = json!({"active":active});
+                    }
+                    self.down(&answer)?;
                 }
                 return Ok(());
+            }
+            if !self.refresh && v.get("id").is_some() {
+                self.prompts.insert(v["id"].to_string());
+            } else if m == "notifications/cancelled" {
+                self.prompts.remove(&v["params"]["requestId"].to_string());
             }
             if !self.direct && m == "notifications/tools/list_changed" {
                 if self.starting.is_some() || self.page < LISTS.len() {
@@ -606,7 +687,11 @@ impl Gateway {
                 if op == "initialize" && self.direct {
                     let p = proto(self.hello.as_ref().unwrap());
                     if negotiated(p, r) {
-                        self.cat["handshakes"][p] = catalog_hello(r)
+                        let mut record = catalog_hello(r);
+                        if !restart_allowed(&r["capabilities"], self.automatic) {
+                            record["cacheable"] = json!(false);
+                        }
+                        self.cat["handshakes"][p] = record
                     } else if let Some(records) = self.cat["handshakes"].as_object_mut() {
                         records.remove(p);
                     }
@@ -655,6 +740,33 @@ impl Gateway {
         }
         raw(io::stdout().lock(), line)
     }
+    fn awake_reason(&self, t: f64) -> (&'static str, Option<u64>) {
+        if self.child.is_none() {
+            return ("asleep", None);
+        }
+        if self.starting.is_some() {
+            return ("starting", None);
+        }
+        if !self.pending.is_empty() || !self.prompts.is_empty() || self.page < LISTS.len() {
+            return ("request", None);
+        }
+        if self.changed_config {
+            return ("review", None);
+        }
+        if self.stateful {
+            return ("kept", None);
+        }
+        if self.held > t {
+            return ("user", None);
+        }
+        if self.direct {
+            return ("connected", None);
+        }
+        if !self.subscriptions.is_empty() {
+            return ("subscription", None);
+        }
+        self.holds.reason().unwrap_or(("idle", None))
+    }
     fn controls(&mut self) -> Result<()> {
         let t = now();
         let nap = read(&self.base.join("nap.json"));
@@ -673,17 +785,21 @@ impl Gateway {
         }
         if stamp > self.last_order && stamp >= t - 60. && stamp <= t + 5. {
             self.last_order = stamp;
-            self.held = order["keep_until"]
-                .as_f64()
-                .filter(|u| *u > t && *u <= t + 3600.)
-                .unwrap_or(0.);
-            if order["sleep"] == true {
+            if order["sleep"] != true {
+                self.held = order["keep_until"]
+                    .as_f64()
+                    .filter(|u| *u > t && *u <= t + 3600.)
+                    .unwrap_or(0.);
+            } else {
                 limit = 0.;
             }
             self.last_beat = 0.;
         }
         self.holds.expire();
-        let busy = !self.pending.is_empty() || self.starting.is_some() || self.page < 4;
+        let busy = !self.pending.is_empty()
+            || !self.prompts.is_empty()
+            || self.starting.is_some()
+            || self.page < LISTS.len();
         let stay =
             self.direct || self.stateful || !self.subscriptions.is_empty() || self.holds.pinned();
         if self.child.is_some() && !busy && !stay && t >= self.held && t - self.last >= limit {
@@ -707,10 +823,11 @@ impl Gateway {
             } else {
                 "awake"
             };
+            let (reason, next_page_seconds) = self.awake_reason(t);
             publish_heartbeat(
                 &self.beat,
                 &json!({"server":self.name,"client":self.client,"scope":self.scope,
-        "state":state,"gateway_pid":std::process::id(),"child_pid":pid,"rss_bytes":rss,"priority":policy,
+        "state":state,"awake_reason":reason,"next_page_seconds":next_page_seconds,"gateway_pid":std::process::id(),"child_pid":pid,"rss_bytes":rss,"priority":policy,
         "priority_confirmed":ok,"in_flight":self.pending.len()+self.queued.len(),"updated_at":t,
         "idle_seconds":pid.map(|_|(t-self.last).max(0.)),"last_call_at":if self.last==0.{None}else{Some(self.last)},
         "mode":if stay{"connected"}else{"on-demand"},"kept_until":self.held,"version":env!("CARGO_PKG_VERSION")}),
@@ -754,7 +871,16 @@ pub fn run(args: &[String]) -> Result<()> {
     let name = get("--name", "server");
     let scope = get("--scope", "");
     let base = root()?;
-    let id = hash(serde_json::to_vec(&json!([client, name, scope, argv])).unwrap());
+    let automatic = flags.iter().any(|s| s == "--automatic");
+    let review = get("--review", "");
+    let changed = flags.iter().any(|s| s == "--review")
+        && (review.is_empty() || !crate::setup::reviewed(flags, &argv, &review));
+    let identity = if review.is_empty() && !automatic {
+        json!([client, name, scope, argv])
+    } else {
+        json!([client, name, scope, argv, review, automatic])
+    };
+    let id = hash(serde_json::to_vec(&identity).unwrap());
     let catalog = base.join("catalogs").join(format!("rust-{id}.json"));
     let mut cat = read(&catalog);
     if !cat["handshakes"].is_object() {
@@ -782,7 +908,9 @@ pub fn run(args: &[String]) -> Result<()> {
             .parse::<u64>()
             .unwrap_or(120)
             .clamp(1, 3600) as f64,
-        stateful: flags.iter().any(|s| s == "--stateful"),
+        stateful: changed || flags.iter().any(|s| s == "--stateful"),
+        automatic,
+        changed_config: changed,
         refresh,
         tx: tx.clone(),
         child: None,
@@ -795,6 +923,7 @@ pub fn run(args: &[String]) -> Result<()> {
         refresh_again: false,
         list_id: String::new(),
         pending: HashMap::new(),
+        prompts: HashSet::new(),
         holds: Holds {
             ttl: Duration::from_secs(
                 get("--cursor-ttl", "900")
@@ -841,6 +970,7 @@ pub fn run(args: &[String]) -> Result<()> {
             && !g.direct
             && !g.stateful
             && g.pending.is_empty()
+            && g.prompts.is_empty()
             && g.starting.is_none()
             && g.subscriptions.is_empty()
             && !g.holds.pinned()
