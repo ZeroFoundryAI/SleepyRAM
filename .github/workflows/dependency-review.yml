@@ -1,0 +1,70 @@
+name: Release dependency inventory
+on:
+  push:
+    branches: [audit/release-dependencies]
+permissions:
+  contents: read
+jobs:
+  advisory-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Match released dependency versions with OSV
+        shell: python
+        run: |
+          import json, subprocess, tomllib, urllib.request, time
+          inventory = {}
+          def add(eco, name, version, ref):
+              inventory.setdefault((eco, name, version), set()).add(ref)
+          for ref in ['v0.1.'+str(i) for i in range(5)] + ['HEAD']:
+              def read(path):
+                  return subprocess.run(['git','show',ref+':'+path],capture_output=True).stdout
+              lock=read('desktop/Cargo.lock')
+              assert lock,ref
+              for p in tomllib.loads(lock.decode())['package']:
+                  if 'source' in p: add('crates.io',p['name'],p['version'],ref)
+              for path in ['scripts/package-lock.json','package-lock.json']:
+                  for key,p in json.loads(read(path) or b'{}').get('packages',{}).items():
+                      if key: add('npm',key.split('node_modules/')[-1],p['version'],ref)
+              print('PYTHON REQUIREMENTS',ref,read('requirements.txt').decode().strip())
+          for n,v in [('psutil','7.2.2'),('numpy','2.4.4'),('pyyaml','6.0.3')]:
+              add('PyPI',n,v,'compatibility')
+          for action in ('checkout','download-artifact','upload-artifact'):
+              data=json.load(urllib.request.urlopen('https://api.github.com/repos/actions/'+action+'/tags?per_page=100',timeout=30))
+              versions=[tag['name'][1:] for tag in data if tag['name'].startswith('v4.') and tag['name'][1:].replace('.','').isdigit()]
+              add('GitHub Actions','actions/'+action,max(versions,key=lambda s:tuple(map(int,s.split('.')))),'v4')
+          keys=sorted(inventory)
+          for eco in sorted(set(k[0] for k in keys)):
+              print('INVENTORY',eco,sum(k[0]==eco for k in keys))
+          issues=0
+          for i in range(0,len(keys),50):
+              group=keys[i:i+50]
+              query={'queries':[{'package':{'ecosystem':e,'name':n},'version':v} for e,n,v in group]}
+              for attempt in range(4):
+                  try:
+                      results=json.load(urllib.request.urlopen('https://api.osv.dev/v1/querybatch',json.dumps(query).encode(),timeout=45))['results']
+                      assert len(results)==len(group)
+                      break
+                  except Exception:
+                      if attempt==3: raise
+                      time.sleep(4)
+              for key,result in zip(group,results):
+                  for v in result.get('vulns',[]):
+                      issues+=1
+                      print('MATCH',*key,v['id'],sorted(inventory[key]))
+          print('COMPLETE',len(keys),'package versions',issues,'advisory matches')
+          if issues:raise SystemExit(1)
+      - name: Check benchmark dependencies against npm
+        if: always()
+        working-directory: scripts
+        run: npm audit --package-lock-only --ignore-scripts --registry=https://registry.npmjs.org
+      - name: Check current Python resolution with pip-audit
+        if: always()
+        run: |
+          python3 -m venv "$RUNNER_TEMP/auditor"
+          "$RUNNER_TEMP/auditor/bin/pip" install -q pip-audit
+          "$RUNNER_TEMP/auditor/bin/pip-audit" --strict -r requirements.txt
