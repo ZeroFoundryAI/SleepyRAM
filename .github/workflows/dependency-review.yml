@@ -9,10 +9,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-          fetch-depth: 0
+      - name: Fetch public tags and audit commit
+        run: |
+          git init --object-format=sha256
+          git remote add origin https://github.com/ZeroFoundryAI/SleepyRAM.git
+          git fetch --tags origin "$GITHUB_SHA"
+          git checkout --detach "$GITHUB_SHA"
       - name: Match released dependency versions with OSV
         shell: python3 {0}
         run: |
