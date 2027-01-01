@@ -373,13 +373,17 @@ def test_server_answering_a_different_version_fails_closed(tmp_path):
 
 
 @pytest.fixture
-def live_lists(tmp_path, monkeypatch):
+def live_lists(tmp_path, monkeypatch, request):
     # Set SLEEPY_TEST_BINARY to exercise the Windows gateway with the same fixture.
     binary = os.environ.get('SLEEPY_TEST_BINARY')
     if binary:
         original = gateway_argv
         monkeypatch.setattr(sys.modules[__name__], 'gateway_argv',
                             lambda idle, *extra: [binary, *original(idle, *extra)[4:]])
+    if hasattr(request, 'param'):
+        command = gateway_argv
+        monkeypatch.setattr(sys.modules[__name__], 'gateway_argv',
+                            lambda idle, *extra: command(idle, '--cursor-ttl', str(request.param), *extra))
     refresh(tmp_path)
     catalog = next((tmp_path / 'catalogs').glob('*.json'))
     data = json.loads(catalog.read_text())
@@ -418,4 +422,33 @@ def test_handle_survives_cancel_without_tool_result(live_lists):
     assert s.child_alive()
     assert 'result' in s.call('tools/call', {'name': 'close_handle'})
     assert s.pidfile.read_text() == pid
+    assert until(lambda: not s.child_alive())
+
+
+@pytest.mark.parametrize('live_lists', [7], indirect=True)
+def test_abandoned_cursor_expires_and_can_restart(live_lists):
+    s = live_lists
+    page = s.call('resources/list')['result']
+    time.sleep(5.5)
+    assert s.child_alive()
+    assert until(lambda: not s.child_alive(), 6)
+    late = s.call('resources/list', {'cursor': page['nextCursor']})
+    assert 'first page' in late['error']['message']
+    assert not s.child_alive()
+    fresh = s.call('resources/list')['result']
+    assert fresh['nextCursor'] == page['nextCursor']
+    assert 'result' in s.call('resources/list', {'cursor': fresh['nextCursor']})
+
+
+@pytest.mark.parametrize('live_lists', [2], indirect=True)
+def test_cursor_expiry_preserves_subscription(live_lists):
+    s = live_lists
+    assert 'result' in s.call('resources/subscribe', {'uri': 'fake://a'})
+    page = s.call('resources/list')['result']
+    pid = s.pidfile.read_text()
+    time.sleep(7)
+    assert s.child_alive()
+    assert 'first page' in s.call('resources/list', {'cursor': page['nextCursor']})['error']['message']
+    assert s.pidfile.read_text() == pid
+    assert 'result' in s.call('resources/unsubscribe', {'uri': 'fake://a'})
     assert until(lambda: not s.child_alive())

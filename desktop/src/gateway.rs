@@ -24,7 +24,9 @@ const HOLD: &str = "notifications/zerofoundry.ai/sleepyram/hold";
 
 #[derive(Default)]
 struct Holds {
-    keys: HashSet<(String, String)>,
+    keys: HashMap<(String, String), Option<Instant>>,
+    expired: std::collections::VecDeque<(String, String)>,
+    ttl: Duration,
     overflow: bool,
 }
 impl Holds {
@@ -35,12 +37,27 @@ impl Holds {
         let pair = (scope.to_owned(), key.to_owned());
         if !active {
             self.keys.remove(&pair);
-        } else if key.len() > 4096 || self.keys.len() >= 256 && !self.keys.contains(&pair) {
+        } else if key.len() > 4096 || self.keys.len() >= 256 && !self.keys.contains_key(&pair) {
             // Never evict an active hold to make space for a new one.
             self.overflow = true;
         } else {
-            self.keys.insert(pair);
+            self.expired.retain(|old| old != &pair);
+            let deadline = (scope != "handle").then(|| Instant::now() + self.ttl);
+            self.keys.insert(pair, deadline);
         }
+    }
+    fn expire(&mut self) {
+        let now = Instant::now();
+        self.keys.retain(|key, deadline| {
+            if deadline.is_some_and(|d| d <= now) {
+                if self.expired.len() == 256 {
+                    self.expired.pop_front();
+                }
+                self.expired.push_back(key.clone());
+                return false;
+            }
+            true
+        });
     }
     fn pinned(&self) -> bool {
         self.overflow || !self.keys.is_empty()
@@ -306,7 +323,8 @@ impl Gateway {
         self.list_id.clear();
         self.pending.clear();
         self.subscriptions.clear();
-        self.holds = Holds::default();
+        self.holds.keys.clear();
+        self.holds.overflow = false;
         self.last_beat = 0.;
         self.ready = false;
         self.page = 4;
@@ -344,6 +362,21 @@ impl Gateway {
     }
     fn agent(&mut self, v: V, line: Vec<u8>) -> Result<()> {
         let m = method(&v);
+        if LISTS.iter().any(|l| l.0 == m) {
+            self.holds.expire();
+            if let Some(cursor) = v["params"]["cursor"].as_str() {
+                if self
+                    .holds
+                    .expired
+                    .iter()
+                    .any(|(op, key)| op == m && key == cursor)
+                {
+                    return emit(&json!({"jsonrpc":"2.0","id":v["id"],"error":{
+                        "code":-32602,"message":"Cursor expired. Restart from the first page without a cursor."
+                    }}));
+                }
+            }
+        }
         if self.hello.is_none() {
             let p = proto(&v);
             self.direct = m != "initialize"
@@ -649,6 +682,7 @@ impl Gateway {
             }
             self.last_beat = 0.;
         }
+        self.holds.expire();
         let busy = !self.pending.is_empty() || self.starting.is_some() || self.page < 4;
         let stay =
             self.direct || self.stateful || !self.subscriptions.is_empty() || self.holds.pinned();
@@ -761,7 +795,15 @@ pub fn run(args: &[String]) -> Result<()> {
         refresh_again: false,
         list_id: String::new(),
         pending: HashMap::new(),
-        holds: Holds::default(),
+        holds: Holds {
+            ttl: Duration::from_secs(
+                get("--cursor-ttl", "900")
+                    .parse::<u64>()
+                    .unwrap_or(900)
+                    .clamp(1, 86400),
+            ),
+            ..Holds::default()
+        },
         subscriptions: HashSet::new(),
         last: 0.,
         last_nap: now(),

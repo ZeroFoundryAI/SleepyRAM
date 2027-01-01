@@ -12,6 +12,11 @@ In the v0.1.2 benchmark, we started **54 Node.js MCP file servers** on one Windo
 
 Available since v0.1.1 · [ask your current agent with `/sleepyram`](#ask-your-agent-with-sleepyram). You can use the read-only MCP connection or copy a snapshot into any chat.
 
+## What changed in v0.1.4
+
+- SleepyRAM waits up to 15 minutes for the next page of a live list. Use [`--cursor-ttl`](docs/session-holds.md) to change that limit separately from normal idle time. If the cursor expires, start again from page one.
+- A cooperating server can [ask to stay awake](docs/session-holds.md#experimental-notification-for-server-authors) before opening a session and release that hold after cleanup, even if the original call was cancelled.
+
 ## What changed in v0.1.3
 
 - You can [resume Local Auto at sign-in](#sign-in-and-performance-history) with a Windows shortcut. **Stop Auto** keeps it off the next time you sign in.
@@ -277,7 +282,7 @@ To check a download, use PowerShell in the folder containing the file. Compare t
 Get-FileHash .\SleepyRAM.exe -Algorithm SHA256
 ```
 
-The v0.1.3 Windows executable has SHA-256 `c277d848fd0595beb624068d1bfb1ec78b43a0d74806f451eb3b719082738fcb`.
+The v0.1.4 Windows executable has SHA-256 `1da6f3e83a4884e679499fc30b9b3dd12ba62a0e297e496ce30de4d89ae2a5ea`.
 
 The v0.1.2 executable used for the earlier file-server tests has SHA-256 `f219912bcd7f0fa22784fab42adf3144219e719675e7e7fc1dce1cf7114b7cb8`.
 
