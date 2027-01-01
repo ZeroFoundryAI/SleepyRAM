@@ -2,6 +2,19 @@
 
 For the wider system measurements, see [Windows activity, simultaneous tool use, state retention, queue cost and resource controls](docs/workstation.md). The file tests below measure a single workload.
 
+## v0.2.0
+
+On one Windows PC, we ran 54 copies of the read-only filesystem server (2.5.0, Node 24.14.1) directly and through the Windows app. We alternated which setup ran first across three pairs. Each run kept one server reading while the others went idle. SleepyRAM used a 20-second timer. We then requested files from the other 53 servers with up to six requests in flight. All 20,826 reads matched their source files.
+
+| Median across three runs per setup | Direct | SleepyRAM |
+| --- | ---: | ---: |
+| Private memory including gateways, one server active | 4,348 MB | 265 MB |
+| Elapsed time for the other 53 servers to answer | 0.05 s | 6.56 s |
+
+The difference was 4.08 GB (93.9%). These are decimal units. The timing covers all 53 replies together. Your results depend on the tools you run and how often they sit idle.
+
+The session replay in the README uses a separate simulation with 54 lightweight test servers. That test measured 562 MB before sleep and 232 MB with 12 servers still awake. The database example was a separate local check.
+
 ## v0.1.4
 
 This version adds [checks for live lists and open sessions](docs/live-gateway-checks.md#v014). The 93.9% figure comes from the three paired runs on [v0.1.2](#v012). The one-minute history in the app records available system memory. It cannot tell you how much memory a specific tool would have used if it had stayed open.

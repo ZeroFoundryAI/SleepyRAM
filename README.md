@@ -6,11 +6,11 @@
   <a href="https://github.com/ZeroFoundryAI/SleepyRAM/releases"><img alt="Release asset downloads" src="https://img.shields.io/github/downloads/ZeroFoundryAI/SleepyRAM/total?style=flat-square&amp;labelColor=0B4953&amp;color=53E0CF&amp;label=asset%20downloads"></a>
 </p>
 
-**SleepyRAM is a free Windows app for local MCP servers.** When your coding agent finishes reading a file, the file server can sit in memory for hours. SleepyRAM shuts it down after ten idle minutes and starts it again on the next call. Your agent keeps the tool in its list.
+**SleepyRAM frees up RAM when your coding tools sit idle.** It closes local MCP servers after ten quiet minutes and starts them again the next time your agent needs them. Your tools stay in the list.
 
 <p align="center">
   <a href="https://github.com/ZeroFoundryAI/SleepyRAM/releases/latest/download/SleepyRAM.exe"><img src="docs/media/windows.png" width="262" alt="Download SleepyRAM.exe for Windows x64"></a><br>
-  Windows x64 · Unsigned EXE · <a href="#verify">Verify file</a><br>
+  Free · Windows x64 · <a href="#verify">Verify download</a><br>
   <a href="desktop/README.md#update-the-windows-app">Upgrade</a> · <a href="CHANGELOG.md">Release notes</a> · <a href="https://github.com/ZeroFoundryAI/SleepyRAM/releases/latest/download/SleepyRAM-full-source.zip">Source code</a>
 </p>
 
@@ -22,27 +22,52 @@
   <img src="docs/media/sleep-wake.gif" alt="The test tool uses 10.2 MB, drops to 0 MB after five idle seconds, and uses 10.3 MB on the next call. SleepyRAM stays connected.">
 </picture>
 
-We set the timer to five seconds for this [v0.1.4 test replay](docs/live-gateway-checks.md#sleep-and-wake-replay). The test tool used 10.2 MB. When it closed, that fell to 0 MB. The next call started a fresh copy using 10.3 MB. SleepyRAM stayed connected.
+For this [Windows test](docs/live-gateway-checks.md#sleep-and-wake-replay), we set the timer to five seconds. The tool released 10.2 MB, then woke up to answer the next call.
 
 ## How much memory does it save?
 
-On one Windows PC, we ran 54 copies of the same read-only file server. One kept reading files while the other 53 sat idle. The server processes used **4.02 GB less RAM (93.9%)** with SleepyRAM. The tradeoff was the wait for the first reply from each sleeping server.
+**4.08 GB in our Windows test.** We ran 54 local file servers on one PC. One kept reading files while the other 53 sat idle. Here's what happened with SleepyRAM v0.2.0.
 
-| One busy server, 53 idle | Direct | SleepyRAM |
-|---|---:|---:|
-| Memory including gateways | 4,275 MB | 259 MB |
-| Time for all 53 to answer again | 33 ms | 7.89 s |
+| 54 file servers | Without SleepyRAM | With SleepyRAM |
+| --- | ---: | ---: |
+| Memory with one server busy | 4,348 MB | **265 MB** |
+| Time for all 53 idle servers to reply again | 0.05 s | 6.56 s |
 
-If your tools stay busy, you may save nothing. In a separate test with all eight servers loaded, SleepyRAM used about **16 MB more**.
+The first call takes longer when a server has to start again. If all your tools stay busy, you may save nothing. In an [earlier eight-server test](BENCHMARK.md#v012), SleepyRAM used about 16 MB more.
 
-[Read the v0.1.2 benchmark](BENCHMARK.md#v012) · [See the v0.1.3 repeat](BENCHMARK.md#v013) · [Check the v0.1.4 behavior tests](docs/live-gateway-checks.md#v014)
+[How we measured it](BENCHMARK.md#v020) · [Earlier results](BENCHMARK.md#v013)
+
+## What's new in v0.2.0?
+
+### See what's keeping a tool awake
+
+![SleepyRAM Activity dashboard in demo mode. Five servers are asleep while the others are handling a request, protecting a session or waiting for the next page.](docs/media/activity.png)
+
+The **Activity** tab shows what each server is doing and how much RAM it uses. In this demo, the browser has an open session and Git still has another page of results. Both stay awake, even if you click **Nap idle servers**.
+
+| When you connect a tool | Choose |
+| --- | --- |
+| The server can tell SleepyRAM when it's safe to restart | **Automatic** |
+| You've checked that the tool can restart between calls | **On demand** |
+| You need the same session, such as an SSH tunnel | **Keep connected** |
+
+SleepyRAM also checks for open network connections before it puts a tool to sleep. If a tool crashes during a request, check whether it finished before you try again. SleepyRAM won't repeat the request on its own. [See how session protection works](docs/session-holds.md).
+
+### What happens during a nap?
+
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/session-summary.png">
+  <img src="docs/media/session-replay.gif" alt="Test replay. Of 54 simulated servers, 42 sleep and 12 stay awake. Memory drops from 562 MB to 232 MB. A separate database test shows a session staying open until cleanup.">
+</picture>
+
+In this simulation, 42 servers went to sleep and 12 stayed awake to finish work. Memory fell from 562 MB to 232 MB. The second half shows a separate local database test.
 
 ## Try it with one tool
 
 Start with a read-only file server your agent already uses. Keep remote tools connected directly. Do the same for browser tabs, signed-in sessions and unfinished jobs that a restart could interrupt.
 
 1. Ask your agent to read a small file. Check the answer, then close the agent.
-2. Open the [verified Windows app](#verify) and choose **Connect tools → Scan this PC**. Scanning reads settings without starting any tools.
+2. Open [SleepyRAM](#verify) and choose **Connect tools → Scan this PC**. Scanning reads settings without starting any tools.
 3. Check the agent and server name. Choose **1 min** for this test, then **Connect → On demand**. Confirm only if the tool can restart safely. SleepyRAM backs up the settings first.
 4. Reopen the agent and read the file again. Watch **Activity** until the tool goes to sleep.
 5. Ask the agent to read a different file through that tool. Watch it wake up and check the answer.
@@ -51,21 +76,9 @@ You can leave Auto off. To undo the change, close the agent, scan again and choo
 
 SleepyRAM works with local MCP servers your agent runs over standard input and output (stdio). You can use it with Claude Code, Codex, Cursor, Gemini CLI and VS Code. Setup varies by client. [Check your client](docs/agents.md) or [see which tools to leave alone](GUIDE.md#which-connections-should-stay-direct).
 
-## What's new in v0.2.0?
-
-**Activity** tells you why a tool is awake. You can see when a request is running, a session is protected or a list is waiting for its next page. A manual nap respects those protections.
-
-Choose **Automatic** to let a tool declare that it can restart safely. Choose **On demand** if you’ve checked that yourself. **Keep connected** keeps the session open until the client disconnects. If you’re unsure, cancel and leave the tool as it is. [See how each option works](docs/session-holds.md).
-
-The Windows app has a new pixel icon with a violet sleep cap. The dashboard and widget use mint for active tools and lavender for sleeping ones. Memory readings now use MB and GB. If you already use SleepyRAM, [update the copy your tools run](desktop/README.md#update-the-windows-app).
-
-### Session support from v0.1.4
-
-If a tool returns a list in pages, SleepyRAM keeps your place for **15 minutes per bookmark** by default. When you reach the last page, normal sleep rules resume. If the bookmark expires, start the list again.
-
-Tools that support [session holds](docs/session-holds.md) can also ask to stay awake until they finish cleaning up, even if you cancel the request.
-
 ## Verify
+
+This Windows build is unsigned. You can check the file against the SHA-256 checksum published with this release.
 
 Download [SleepyRAM.exe](https://github.com/ZeroFoundryAI/SleepyRAM/releases/latest/download/SleepyRAM.exe) and open PowerShell in the folder where you saved it. Run this before opening the app.
 
@@ -93,6 +106,6 @@ Did your tool wake up and finish the request? [Share your result](https://github
 
 [Report a bug](https://github.com/ZeroFoundryAI/SleepyRAM/issues/new) · [Contribute a fix](CONTRIBUTING.md) · [Track stars](https://www.star-history.com/#ZeroFoundryAI/SleepyRAM&Date)
 
-Use **Star** at the top of this page to save the project. To hear about new versions, choose **Watch → Custom → Releases**.
+For release notifications, choose **Watch → Custom → Releases**.
 
 [Zero Foundry](https://zerofoundry.ai/sleepyram/) · [GPL-3.0-only](LICENSE) · [Font license](desktop/ui/assets/OFL.txt)
