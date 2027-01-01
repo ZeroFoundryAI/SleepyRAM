@@ -14,7 +14,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - name: Match released dependency versions with OSV
-        shell: python
+        shell: python3 {0}
         run: |
           import json, subprocess, tomllib, urllib.request, time
           inventory = {}
@@ -46,7 +46,7 @@ jobs:
               query={'queries':[{'package':{'ecosystem':e,'name':n},'version':v} for e,n,v in group]}
               for attempt in range(4):
                   try:
-                      results=json.load(urllib.request.urlopen('https://api.osv.dev/v1/querybatch',json.dumps(query).encode(),timeout=45))['results']
+                      results=json.load(urllib.request.urlopen(urllib.request.Request('https://api.osv.dev/v1/querybatch',json.dumps(query).encode(),{'Content-Type':'application/json'}),timeout=45))['results']
                       assert len(results)==len(group)
                       break
                   except Exception:
