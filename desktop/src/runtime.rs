@@ -239,6 +239,36 @@ impl Tree {
             Ok(Self { child, job })
         }
     }
+    // Query only at the point of a proposed nap. We discard the OS tables
+    // immediately and never publish network addresses, ports or process IDs.
+    pub fn has_live_tcp(&self) -> Option<bool> {
+        use windows_sys::Win32::Networking::WinSock::{AF_INET, AF_INET6};
+        let mut storage = [0usize; 1026];
+        // SAFETY: storage is aligned for the job header and pointer-sized PIDs.
+        // Use the bytes returned by Windows, not the nominal one-element array.
+        let ok = unsafe {
+            QueryInformationJobObject(
+                self.job,
+                JobObjectBasicProcessIdList,
+                storage.as_mut_ptr().cast(),
+                std::mem::size_of_val(&storage) as u32,
+                std::ptr::null_mut(),
+            )
+        };
+        if ok == 0 {
+            return None;
+        }
+        // SAFETY: the call succeeded and storage includes the complete header.
+        let header = unsafe { &*storage.as_ptr().cast::<JOBOBJECT_BASIC_PROCESS_ID_LIST>() };
+        let count = header.NumberOfProcessIdsInList as usize;
+        let first = std::mem::offset_of!(JOBOBJECT_BASIC_PROCESS_ID_LIST, ProcessIdList)
+            / std::mem::size_of::<usize>();
+        let members = storage.get(first..first.checked_add(count)?)?;
+        if members.is_empty() {
+            return None;
+        }
+        Some(live_tcp(AF_INET, members)? || live_tcp(AF_INET6, members)?)
+    }
     pub fn measure(&self, level: &str) -> (u64, bool) {
         let target = match level {
             "idle" => IDLE_PRIORITY_CLASS,
@@ -297,6 +327,68 @@ impl Tree {
             (bytes, ok && !pids.is_empty())
         }
     }
+}
+// Use the ABI layout for both families. The socket row fields are aligned
+// DWORDs; only the owning PID and connection state are ever inspected.
+fn live_tcp(family: u16, members: &[usize]) -> Option<bool> {
+    use std::mem::{offset_of, size_of};
+    use windows_sys::Win32::{
+        Foundation::ERROR_INSUFFICIENT_BUFFER, NetworkManagement::IpHelper::*,
+        Networking::WinSock::AF_INET,
+    };
+    let (start, stride, owner, state) = if family == AF_INET {
+        (
+            offset_of!(MIB_TCPTABLE_OWNER_PID, table),
+            size_of::<MIB_TCPROW_OWNER_PID>(),
+            offset_of!(MIB_TCPROW_OWNER_PID, dwOwningPid),
+            offset_of!(MIB_TCPROW_OWNER_PID, dwState),
+        )
+    } else {
+        (
+            offset_of!(MIB_TCP6TABLE_OWNER_PID, table),
+            size_of::<MIB_TCP6ROW_OWNER_PID>(),
+            offset_of!(MIB_TCP6ROW_OWNER_PID, dwOwningPid),
+            offset_of!(MIB_TCP6ROW_OWNER_PID, dwState),
+        )
+    };
+    let mut data = vec![0u32; 1024];
+    for _ in 0..4 {
+        let mut bytes = (data.len() * 4) as u32;
+        // SAFETY: the buffer is writable for the supplied length and DWORD-aligned.
+        let status = unsafe {
+            GetExtendedTcpTable(
+                data.as_mut_ptr().cast(),
+                &mut bytes,
+                0,
+                family.into(),
+                TCP_TABLE_OWNER_PID_ALL,
+                0,
+            )
+        };
+        if status == ERROR_INSUFFICIENT_BUFFER && bytes <= 16 * 1024 * 1024 {
+            data.resize((bytes as usize).div_ceil(4), 0);
+            continue;
+        }
+        if status != 0 {
+            return None;
+        }
+        let end = start.checked_add(stride.checked_mul(data[0] as usize)?)?;
+        if end > bytes as usize {
+            return None;
+        }
+        let rows = data.get(start / 4..end / 4)?;
+        return Some(rows.chunks_exact(stride / 4).any(|row| {
+            members.contains(&(row[owner / 4] as usize))
+                && matches!(
+                    row[state / 4] as i32,
+                    MIB_TCP_STATE_LISTEN
+                        | MIB_TCP_STATE_SYN_SENT
+                        | MIB_TCP_STATE_SYN_RCVD
+                        | MIB_TCP_STATE_ESTAB
+                )
+        }));
+    }
+    None
 }
 impl Drop for Tree {
     fn drop(&mut self) {

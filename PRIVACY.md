@@ -4,6 +4,10 @@ SleepyRAM can put a local server to sleep without sending usage reports. **Local
 
 Keep configuration backups private. If you report a problem, describe what happened and include version numbers. Leave out personal folder names, screenshots with account details, keys and raw logs.
 
+## Connection checks
+
+Before putting a tool to sleep, SleepyRAM checks the operating system’s TCP connection list on your PC. It looks for sockets owned by that tool or its helpers. The local status can show why a tool stayed awake. SleepyRAM does not save the addresses or ports from this check, inspect traffic or contact a server to test the connection.
+
 ## Performance history
 
 Local Auto history is off by default. When enabled, it records UTC time, sample counts, minimum available memory, peak CPU percentage, counts of protected and low-memory samples, nap requests, peak number of priority adjustments and gateway counts by state. Missing readings stay blank. The rotating weekday CSV files in `control/history` contain no program or tool names, process IDs, paths, prompts or arguments. They stay on the PC. Turning logging off stops future recording and retains earlier files.

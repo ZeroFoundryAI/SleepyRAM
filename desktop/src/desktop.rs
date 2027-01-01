@@ -197,6 +197,8 @@ fn activity_reason(r: &V, narrow: bool) -> (String, String) {
                 simple("Session protected")
             }
         }
+        "connection" => simple("TCP active"),
+        "checking" => simple("Checking TCP"),
         "review" => simple("Review settings"),
         "kept" => ("Kept connected".into(), "by you".into()),
         _ if r["connected"] == true => simple("Connected"),
@@ -1983,6 +1985,8 @@ mod tests {
                 for code in [
                     "request",
                     "starting",
+                    "connection",
+                    "checking",
                     "review",
                     "kept",
                     "protected",

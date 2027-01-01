@@ -64,7 +64,7 @@ fn row(g: &Value, now: f64, exists: impl FnOnce(u32) -> bool) -> Option<Value> {
     let reason = match g["awake_reason"].as_str() {
         Some(
             code @ ("request" | "starting" | "protected" | "subscription" | "page" | "kept"
-            | "review" | "connected" | "user" | "idle"),
+            | "review" | "connection" | "checking" | "connected" | "user" | "idle"),
         ) => Some(code),
         _ => None,
     };

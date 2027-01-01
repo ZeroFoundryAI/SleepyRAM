@@ -4,6 +4,8 @@
 
 ## What changed in v0.2.0
 
+- SleepyRAM waits when it detects a live TCP connection or listener, including an SSH tunnel. Choose [Keep connected](docs/session-holds.md#ssh-tunnels-and-other-long-lived-connections) for sessions you need to keep open.
+- If a tool crashes before it replies, SleepyRAM tells your client which requests may have gone through. Check the result before trying again. SleepyRAM never retries them for you.
 - Choose when a new Windows connection can sleep. Scanning leaves settings alone. Existing connections keep their saved options.
 - See what’s keeping a server awake, including requests, subscriptions and unfinished pages.
 - Cooperating servers can [ask for protection](docs/session-holds.md) before opening a resource. Both gateways acknowledge the request and wait for cleanup before letting the server sleep.

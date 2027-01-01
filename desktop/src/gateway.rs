@@ -3,7 +3,7 @@ mod pool;
 use crate::runtime::*;
 use serde_json::{json, Value as V};
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{HashMap, HashSet, VecDeque},
     io::{self, BufRead, BufReader, Read, Write},
     path::PathBuf,
     sync::mpsc::{self, SyncSender},
@@ -313,6 +313,7 @@ struct Gateway {
     stateful: bool,
     automatic: bool,
     changed_config: bool,
+    tcp_hold: Option<(Instant, bool)>,
     refresh: bool,
     tx: SyncSender<Event>,
     child: Option<Tree>,
@@ -321,7 +322,7 @@ struct Gateway {
     direct: bool,
     starting: Option<Instant>,
     // Do not hold both a parsed payload and a second full copy during startup.
-    queued: Vec<(V, Vec<u8>)>,
+    queued: VecDeque<(V, Vec<u8>)>,
     queued_bytes: usize,
     refresh_again: bool,
     list_id: String,
@@ -364,6 +365,7 @@ impl Gateway {
     fn stop(&mut self) {
         self.gen += 1;
         self.child = None;
+        self.tcp_hold = None;
         self.starting = None;
         self.queued.clear();
         self.queued_bytes = 0;
@@ -380,13 +382,31 @@ impl Gateway {
         self.items.clear();
         self.changed = false;
     }
+    // A request in pending may already have committed a write. Never replay
+    // it, and never send a lost session's next request to another process.
+    fn disconnected(&self) -> String {
+        const LOST: &str =
+            "Server disconnected. The session ended. Reconnect to start a new session.";
+        const UNKNOWN: &str =
+            "Server disconnected before replying. The outcome is unknown. Check before retrying.";
+        const UNSENT: &str = "Server disconnected during startup. The request was not sent.";
+        for q in self.pending.values() {
+            let _ = err(&q["id"], UNKNOWN);
+        }
+        for (q, _) in &self.queued {
+            if let Some(id) = q.get("id").filter(|id| !id.is_null()) {
+                let _ = err(id, UNSENT);
+            }
+        }
+        LOST.into()
+    }
     fn down(&mut self, v: &V) -> Result<()> {
         let input = self
             .child
             .as_mut()
             .and_then(|t| t.child.stdin.as_mut())
             .ok_or("No active server")?;
-        send(input, v)
+        send(input, v).map_err(|_| self.disconnected())
     }
     fn forward(&mut self, v: V, line: &[u8]) -> Result<()> {
         if v.get("id").is_some() && !method(&v).is_empty() {
@@ -404,7 +424,7 @@ impl Gateway {
             .as_mut()
             .and_then(|t| t.child.stdin.as_mut())
             .ok_or("No active server")?;
-        raw(input, line)
+        raw(input, line).map_err(|_| self.disconnected())
     }
     fn save_cat(&self) -> Result<()> {
         save(&self.catalog, &self.cat)
@@ -439,10 +459,20 @@ impl Gateway {
                 || !self.cat["tools"].is_array();
             self.hello = Some(v.clone());
             if self.direct {
-                self.spawn()?;
+                if let Err(e) = self.spawn() {
+                    if let Some(id) = v.get("id") {
+                        err(id, "Server could not start. The request was not sent.")?;
+                    }
+                    return Err(e);
+                }
             }
         }
+        // Direct connections still forward cancellation, but a cancelled
+        // request must not get a second reply when the server later exits.
         if self.direct {
+            if m == "notifications/cancelled" {
+                self.pending.remove(&v["params"]["requestId"].to_string());
+            }
             return self.forward(v, &line);
         }
         if m == "initialize" {
@@ -501,6 +531,11 @@ impl Gateway {
             }
         }
         if self.starting.is_some() {
+            if let Some(id) = v.get("id").filter(|_| !m.is_empty()) {
+                if self.queued.iter().any(|(old, _)| old.get("id") == Some(id)) {
+                    return err(id, "Request ID already in flight");
+                }
+            }
             // Responses to server requests during initialization must bypass
             // the work queue or both peers can wait for one another forever.
             if m.is_empty() {
@@ -512,7 +547,7 @@ impl Gateway {
                 return err(&v["id"], "Too much pending work during startup");
             }
             self.queued_bytes += line.len();
-            self.queued.push((json!({"id":v["id"],"method":m,"params":{"uri":v["params"]["uri"],"cursor":v["params"]["cursor"]}}),line));
+            self.queued.push_back((json!({"id":v["id"],"method":m,"params":{"uri":v["params"]["uri"],"cursor":v["params"]["cursor"]}}),line));
             return Ok(());
         }
         self.forward(v, &line)
@@ -648,7 +683,7 @@ impl Gateway {
             }
             self.starting = None;
             self.queued_bytes = 0;
-            for (q, bytes) in std::mem::take(&mut self.queued) {
+            while let Some((q, bytes)) = self.queued.pop_front() {
                 self.forward(q, &bytes)?
             }
             if self.refresh_again {
@@ -765,7 +800,13 @@ impl Gateway {
         if !self.subscriptions.is_empty() {
             return ("subscription", None);
         }
-        self.holds.reason().unwrap_or(("idle", None))
+        if let Some(reason) = self.holds.reason() {
+            return reason;
+        }
+        if let Some((_, verified)) = self.tcp_hold {
+            return (if verified { "connection" } else { "checking" }, None);
+        }
+        ("idle", None)
     }
     fn controls(&mut self) -> Result<()> {
         let t = now();
@@ -800,11 +841,30 @@ impl Gateway {
             || !self.prompts.is_empty()
             || self.starting.is_some()
             || self.page < LISTS.len();
-        let stay =
+        let protected =
             self.direct || self.stateful || !self.subscriptions.is_empty() || self.holds.pinned();
-        if self.child.is_some() && !busy && !stay && t >= self.held && t - self.last >= limit {
-            self.stop()
+        if let Some(child) = &self.child {
+            // An explicit hold is authoritative. As a fallback, avoid tearing
+            // down a live TCP connection owned by the tool or a helper. Never
+            // treat a failed snapshot as evidence that a tool is safe to stop.
+            let due = !busy && !protected && t >= self.held && t - self.last >= limit;
+            let retry = self
+                .tcp_hold
+                .is_some_and(|(at, _)| at.elapsed() >= Duration::from_secs(2));
+            if (due && self.tcp_hold.is_none()) || (retry && !busy && !protected) {
+                match child.has_live_tcp() {
+                    Some(false) => {
+                        self.tcp_hold = None;
+                        if due {
+                            self.stop();
+                        }
+                    }
+                    result => self.tcp_hold = Some((Instant::now(), result.is_some())),
+                }
+                self.last_beat = 0.;
+            }
         }
+        let stay = protected || self.tcp_hold.is_some();
         let policy = policy_value(&read(&self.base.join("policy.json")));
         let interval = if self.child.is_some() { 1.5 } else { 5.0 };
         if t - self.last_beat >= interval || policy != self.priority {
@@ -911,6 +971,7 @@ pub fn run(args: &[String]) -> Result<()> {
         stateful: changed || flags.iter().any(|s| s == "--stateful"),
         automatic,
         changed_config: changed,
+        tcp_hold: None,
         refresh,
         tx: tx.clone(),
         child: None,
@@ -918,7 +979,7 @@ pub fn run(args: &[String]) -> Result<()> {
         hello: None,
         direct: false,
         starting: None,
-        queued: vec![],
+        queued: VecDeque::new(),
         queued_bytes: 0,
         refresh_again: false,
         list_id: String::new(),
@@ -958,6 +1019,7 @@ pub fn run(args: &[String]) -> Result<()> {
         reader(io::stdin(), None, tx)
     }
     let mut poll = Instant::now();
+    let mut failed_generation = None;
     loop {
         let mut changed = false;
         let cadence = if g.child.is_some() {
@@ -974,6 +1036,8 @@ pub fn run(args: &[String]) -> Result<()> {
             && g.starting.is_none()
             && g.subscriptions.is_empty()
             && !g.holds.pinned()
+            && g.tcp_hold.is_none()
+            && failed_generation.is_none()
             && g.page == LISTS.len()
         {
             let remaining = ((g.last + g.idle).max(g.held) - now()).clamp(0., 2.);
@@ -990,13 +1054,9 @@ pub fn run(args: &[String]) -> Result<()> {
                 if refresh {
                     return Err("Server closed during discovery".into());
                 }
-                if g.direct || g.stateful || !g.subscriptions.is_empty() || g.holds.pinned() {
-                    break;
-                }
-                for q in g.pending.values().chain(g.queued.iter().map(|(v, _)| v)) {
-                    err(&q["id"], "Server exited before replying")?
-                }
-                g.stop();
+                // Deliberate naps increment gen before the old pipes close.
+                // EOF for the current generation is always an interruption.
+                return Err(g.disconnected());
             }
             _ => {}
         }
@@ -1015,6 +1075,26 @@ pub fn run(args: &[String]) -> Result<()> {
             g.stop();
         }
         if changed || g.last_beat == 0. || poll.elapsed() >= cadence {
+            // A helper can inherit stdout and keep the pipe open after the
+            // server crashes. Allow buffered replies to drain for one poll.
+            // A successful launcher may intentionally hand off to a helper.
+            if g.child.as_mut().is_some_and(|tree| {
+                tree.child
+                    .try_wait()
+                    .ok()
+                    .flatten()
+                    .is_some_and(|status| !status.success())
+            }) {
+                let since = failed_generation.get_or_insert((g.gen, Instant::now()));
+                if since.0 != g.gen {
+                    *since = (g.gen, Instant::now());
+                }
+                if since.1.elapsed() >= cadence {
+                    return Err(g.disconnected());
+                }
+                poll = Instant::now();
+                continue;
+            }
             if !refresh {
                 if let Err(e) = g.controls() {
                     eprintln!("Gateway status: {e}");

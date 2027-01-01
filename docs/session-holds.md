@@ -10,6 +10,16 @@ Scanning never starts a server. Leave an unfamiliar tool alone until you’ve ch
 
 For new connections, use `--sleep-mode automatic`, `--sleep-mode reviewed` or `--sleep-mode connected` with the Windows apply command. As before, using apply with explicit confirmation and no mode means you reviewed the tool. To change a choice, close the client, restore the direct launch and connect it again. A change to a newly reviewed settings entry keeps it connected until you review it again. Existing launchers retain their behavior until you reconnect them.
 
+### SSH tunnels and other long-lived connections
+
+Choose **Keep connected** when a tool owns an SSH tunnel or a database session you need to keep. Other idle tools can still sleep. When the client closes, SleepyRAM shuts down the tool and its helpers.
+
+Before sleeping a tool, SleepyRAM checks whether it or a helper has an open, opening or listening TCP socket. If it finds one, it waits and checks again. The Windows dashboard shows **TCP active**. A connection pool or a background listener can keep a tool awake too.
+
+This check can miss a connection that opens after the check, a separate process, or traffic outside TCP. The Python gateway needs `psutil` and permission to see the sockets. On Windows, the native gateway waits and retries if it cannot read the TCP table. For a resource that must stay open, use Keep connected or have the server request protection before it opens the resource.
+
+If a server crashes, the gateway ends the session. An unfinished request might have already changed something. Check the result before you retry. SleepyRAM does not replay the request or move the old session’s page tokens to another process. If the network drops, the tool or its user needs to reconnect the tunnel.
+
 ### For server authors
 
 Only declare restart safety if stopping between calls cannot lose user work. The Windows gateway recognizes this optional initialization capability.

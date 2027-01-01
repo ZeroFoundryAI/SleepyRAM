@@ -93,6 +93,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.14'
       - name: Check Rust source and test Windows x64
         shell: pwsh
         run: |
@@ -115,6 +118,47 @@ jobs:
           python -I -B scripts/check_history.py SleepyRAM.exe
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           if ((Get-FileHash SleepyRAM.exe -Algorithm SHA256).Hash -ne $before) { throw 'Tested binary changed' }
+      - name: Install the Python test harness outside the checkout
+        shell: pwsh
+        run: |
+          $venv = Join-Path $env:RUNNER_TEMP 'pytest-env'
+          python -I -m venv $venv
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & "$venv/Scripts/python.exe" -I -m pip install --only-binary=:all: -r requirements.txt 'pytest>=9,<10' 'mcp>=1.26,<2' pywin32 pillow
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & "$venv/Scripts/python.exe" -I -m pip check
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Test Python and the scanned Windows executable in separate profiles
+        shell: pwsh
+        env:
+          PYTEST_DISABLE_PLUGIN_AUTOLOAD: '1'
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: |
+          $exe = (Resolve-Path SleepyRAM.exe).Path
+          $before = (Get-FileHash $exe -Algorithm SHA256).Hash
+          $python = Join-Path $env:RUNNER_TEMP 'pytest-env/Scripts/python.exe'
+          foreach ($edition in 'python','windows') {
+            $homeDir = (New-Item -ItemType Directory -Path "$env:RUNNER_TEMP/test-$edition").FullName
+            foreach ($key in 'USERPROFILE','HOME','APPDATA','LOCALAPPDATA','TEMP','TMP','TMPDIR','CODEX_HOME','XDG_CONFIG_HOME','SLEEPY_RAM_HOME') {
+              [Environment]::SetEnvironmentVariable($key, $homeDir)
+            }
+            $env:SLEEPY_TEST_BINARY = if ($edition -eq 'windows') { $exe } else { $null }
+            # The first pass covers Python. The second enables Windows-only cases and
+            # repeats the shared tests against the very file that will be packaged.
+            $report = Join-Path $homeDir 'results.xml'
+            & $python -B -m pytest -q -rs -p no:cacheprovider --junitxml=$report tests
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            if ($edition -eq 'windows') {
+              [xml]$results = Get-Content -Raw -LiteralPath $report
+              if ($results.SelectNodes('//skipped').Count) { throw 'A Windows release test was skipped' }
+              foreach ($suite in 'test_restart_choices','test_sleepy_gateway','test_gateway_disconnect','test_connection_holds') {
+                if (-not $results.SelectSingleNode("//testcase[contains(@classname, '$suite')]")) {
+                  throw "No test cases found for $suite"
+                }
+              }
+            }
+          }
+          if ((Get-FileHash $exe -Algorithm SHA256).Hash -ne $before) { throw 'Binary changed during pytest' }
       - name: Package and check the exact files
         id: package
         shell: pwsh

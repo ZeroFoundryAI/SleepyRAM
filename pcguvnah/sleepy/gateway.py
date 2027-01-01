@@ -32,10 +32,12 @@ import json
 import math
 import os
 from pathlib import Path
+import queue
 import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
 
 _psutil = False  # imported on first use, so the agent's first answer is not delayed
@@ -65,6 +67,8 @@ HOLD_NOTIFY = 'notifications/' + HOLD_REQUEST
 HEARTBEAT = 5.0
 POLL = 1.0
 STALE = 20.0
+SESSION_LOST = {'code': -32603, 'message': 'Server connection lost. The outcome is unknown. '
+                'The request was not retried. Check the result before reconnecting.'}
 
 
 # ---------------------------------------------------------------- state files
@@ -195,6 +199,23 @@ def tree_rss(pid):
     return total
 
 
+def tree_has_tcp(pid):
+    """Best effort for unmodified servers. Never save or log socket details."""
+    psutil = ps()
+    if psutil is None:
+        return False
+    active = (psutil.CONN_LISTEN, psutil.CONN_ESTABLISHED, psutil.CONN_SYN_SENT, psutil.CONN_SYN_RECV)
+    for proc in tree(pid):
+        try:
+            # psutil < 6 used Process.connections().
+            inspect = getattr(proc, 'net_connections', None) or proc.connections
+            if any(item.status in active for item in inspect(kind='tcp')):
+                return True
+        except (psutil.Error, OSError, NotImplementedError):
+            continue  # denied or exited processes are not observable
+    return False
+
+
 def set_tree_priority(pid, level):
     psutil = ps()
     if psutil is None or level not in PRIORITIES:
@@ -259,12 +280,16 @@ class Child:
         self.idle, self.startup = idle, startup
         self.proc = None
         self.reader = None
+        self.lost = asyncio.Event()  # terminal for this agent, unlike deliberate sleep
         self.pending = {}
         self.progress = {}
         self.counter = 0
         self.lock = asyncio.Lock()
         self.active = 0
         self.timer = None
+        self.stamp = None
+        self.checking_tcp = False
+        self.tcp_held = False
         self.hello = None
         self.tools = None
         self.last_call = None
@@ -275,6 +300,7 @@ class Child:
         self.generation = 0        # bumps on every start; stale replies are dropped
         self.stateful = False      # keep session state until the client disconnects
         self.stay_awake = False    # direct mode: connected for the agent's whole session
+        self.awaiting_init = False
         self.holds = {}
         self.prompts = set()
         self.cursor_ttl = 900
@@ -291,9 +317,26 @@ class Child:
     def pid(self):
         return self.proc.pid if self.alive() else None
 
+    def connection_lost(self, proc):
+        # An old reader may finish after deliberate sleep or after a new wake.
+        if proc is not self.proc or self.lost.is_set():
+            return
+        self.lost.set()
+        log('Server connection lost. Reconnect to start a new session.')
+        for future in self.pending.values():
+            if not future.done():
+                future.set_exception(RPCError(SESSION_LOST))
+
     async def send(self, msg):
-        self.proc.stdin.write(encode({'jsonrpc': '2.0', **msg}))
-        await self.proc.stdin.drain()
+        proc = self.proc
+        if self.lost.is_set() or proc is None:
+            raise RPCError(SESSION_LOST)
+        try:
+            proc.stdin.write(encode({'jsonrpc': '2.0', **msg}))
+            await proc.stdin.drain()
+        except OSError:
+            self.connection_lost(proc)
+            raise RPCError(SESSION_LOST) from None
 
     def next_id(self):
         self.counter += 1
@@ -309,6 +352,8 @@ class Child:
             await self.send({'id': rid, 'method': method, 'params': params})
             return await fut
         finally:
+            if fut.done() and not fut.cancelled():
+                fut.exception()  # a broken write can also fail the pending read
             self.pending.pop(rid, None)
             self.progress.pop(rid, None)
 
@@ -322,12 +367,11 @@ class Child:
             reply = {'error': {'code': -32601, 'message': 'No agent connected (catalog refresh)'}}
         await self.send({'id': msg['id'], **reply})
 
-    async def read_loop(self):
-        proc = self.proc
+    async def read_loop(self, proc):
         try:
             while True:
                 line = await proc.stdout.readline()
-                if not line:
+                if not line or proc is not self.proc:
                     break
                 try:
                     msg = json.loads(line)
@@ -355,9 +399,7 @@ class Child:
                     else:
                         fut.set_result(msg.get('result', {}))
         finally:
-            for fut in list(self.pending.values()):
-                if not fut.done():
-                    fut.set_exception(RuntimeError(self.name + ' closed its connection'))
+            self.connection_lost(proc)
 
     async def start(self):
         flags = subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0
@@ -369,7 +411,7 @@ class Child:
             creationflags=flags, limit=LIMIT)
         if self.priority != 'normal':
             set_tree_priority(self.proc.pid, self.priority)
-        self.reader = asyncio.create_task(self.read_loop())
+        self.reader = asyncio.create_task(self.read_loop(self.proc))
         init = {'protocolVersion': self.client_init.get('protocolVersion') or PROTO,
                 'capabilities': self.client_init.get('capabilities') or {},
                 'clientInfo': self.client_init.get('clientInfo') or {'name': 'sleepy-ram', 'version': VERSION}}
@@ -399,7 +441,11 @@ class Child:
         if self.timer:
             self.timer.cancel()
             self.timer = None
+        self.tcp_held = False
         proc, self.proc = self.proc, None
+        reader, self.reader = self.reader, None
+        if reader:
+            reader.cancel()
         if proc is None:
             return
         if proc.returncode is None:
@@ -408,23 +454,23 @@ class Child:
                 await asyncio.wait_for(proc.wait(), 5)
             except asyncio.TimeoutError:
                 pass
-        if self.reader:
-            self.reader.cancel()
-            self.reader = None
+        if proc.returncode is not None:
+            # Descendants may still own the write end. asyncio.Process has no
+            # public close() for its read pipe. Close only an exited transport.
+            transport = getattr(proc, '_transport', None)
+            if transport is not None:
+                transport.close()
+        if reader:
+            await asyncio.gather(reader, return_exceptions=True)
         log(self.name, 'stopped')
 
-    def arm_timer(self):
+    def arm_timer(self, delay=None):
         if self.timer:
             self.timer.cancel()
         stamp = time.monotonic()
         self.stamp = stamp
         self.timer = asyncio.get_running_loop().call_later(
-            self.idle, lambda: asyncio.create_task(self.expire(stamp)))
-
-    async def expire(self, stamp):
-        async with self.lock:
-            if self.active == 0 and getattr(self, 'stamp', None) == stamp and not self.keep_up():
-                await self.stop()
+            self.idle if delay is None else delay, lambda: asyncio.create_task(self.nap(0, stamp)))
 
     def keep_up(self):
         return (self.stay_awake or self.stateful or self.hold_overflow
@@ -448,6 +494,8 @@ class Child:
             return 'protected', None
         if self.holds:
             return 'page', max(0, math.ceil(min(self.holds.values()) - time.monotonic()))
+        if self.tcp_held:
+            return 'connection', None
         return 'idle', None
 
     def idle_after_cleanup(self):
@@ -462,7 +510,7 @@ class Child:
             return
         params = msg.get('params')
         request = msg['method'] == HOLD_REQUEST and type(msg.get('id')) in (int, str)
-        if request and (self.on_request is None or self.lock.locked()):
+        if request and (self.on_request is None or self.lock.locked() or self.awaiting_init):
             # Initial discovery can be interrupted and can never promise a session.
             await self.send({'id': msg['id'], 'error': {'code': -32603,
                              'message': 'Wait for startup to finish before opening a resource.'}})
@@ -502,15 +550,32 @@ class Child:
                     del self.expired_cursors[next(iter(self.expired_cursors))]
                 self.expired_cursors[pair] = None
 
-    async def nap(self, min_idle):
-        """Stop now if idle long enough; used by PCGuvnah under memory pressure."""
+    async def nap(self, min_idle, stamp=None):
+        """Check for TCP tunnels only when a timer or the controller would stop us."""
+        def eligible():
+            return (self.alive() and not self.lost.is_set() and not self.active and not self.keep_up()
+                    and self.idle_seconds() >= min_idle and (stamp is None or stamp == self.stamp))
+
         async with self.lock:
-            if self.alive() and self.active == 0 and self.idle_seconds() >= min_idle \
-                    and not self.keep_up():
-                log(self.name, 'napping on request')
+            if self.checking_tcp or not eligible():
+                return False
+            self.checking_tcp = True
+            proc, last = self.proc, self.last_call
+        try:
+            # Let requests and new protection acknowledgements proceed during the
+            # OS query. Any activity invalidates the snapshot before we can sleep.
+            connected = await asyncio.to_thread(tree_has_tcp, proc.pid)
+            async with self.lock:
+                if self.proc is not proc or self.last_call != last or not eligible():
+                    return False
+                self.tcp_held = connected
+                if connected:
+                    self.arm_timer(delay=5)
+                    return False
                 await self.stop()
                 return True
-        return False
+        finally:
+            self.checking_tcp = False
 
     def idle_seconds(self):
         return 0.0 if self.last_call is None else max(0.0, time.time() - self.last_call)
@@ -520,17 +585,25 @@ class Child:
             if self.timer:
                 self.timer.cancel()
                 self.timer = None
-            if not self.alive():
-                await self.stop()
+            if self.proc is not None and not self.alive():
+                self.connection_lost(self.proc)
+            if self.lost.is_set():
+                raise RPCError(SESSION_LOST)
+            if self.proc is None:
                 self.holds.clear()
                 self.prompts.clear()
                 self.hold_overflow = False
                 self.subscriptions.clear()  # a new process has none
                 try:
                     await self.start()
+                except OSError:
+                    self.connection_lost(self.proc)
+                    await self.stop()
+                    raise RPCError(SESSION_LOST) from None
                 except BaseException:
                     await self.stop()  # never leave a half-started server behind
                     raise
+            self.tcp_held = False
             self.active += 1
             self.last_call = time.time()
 
@@ -555,14 +628,8 @@ class Child:
                     self.set_hold(method, params.get('cursor'), False)
                     self.set_hold(method, result.get('nextCursor'), True)
             return result
-        except RPCError:
-            raise
-        except asyncio.CancelledError:
-            raise
-        except BaseException:
-            await self.stop()
-            raise
         finally:
+            # A malformed agent request must not kill other calls or live holds.
             self.release()
 
 
@@ -616,6 +683,8 @@ async def build_catalog(child):
                 except Exception:
                     pass
                 catalog[method] = {key: items}
+        if child.lost.is_set():
+            raise RPCError(SESSION_LOST)
         save_catalog(child.client, child.name, catalog, child.scope)
         return catalog
     finally:
@@ -836,6 +905,10 @@ class Gateway:
         beat = time.monotonic() - HEARTBEAT + 1.5  # first heartbeat after the agent's first answer
         while True:
             try:
+                # A descendant can inherit the server's stdout and delay EOF.
+                if self.child.proc is not None and not self.child.alive():
+                    self.child.connection_lost(self.child.proc)
+                    return
                 if self.child.holds:
                     self.child.expire_cursors()
                     if not self.child.keep_up():
@@ -872,14 +945,63 @@ def cached_session_possible(catalog, first):
     return proto in KNOWN_PROTOS and isinstance(hs, dict) and hs.get('cacheable') is True
 
 
-async def pipe_session(child, first_line, catalog):
+class AgentInput:
+    """One read at a time. A lost child must not wait for the agent to close stdin."""
+
+    def __init__(self, child):
+        self.loop = asyncio.get_running_loop()
+        self.lost = asyncio.create_task(child.lost.wait())
+        self.requests = queue.SimpleQueue()
+        threading.Thread(target=self._read, daemon=True).start()
+
+    def _read(self):
+        # Use an independent buffer. A blocked daemon must never own the
+        # interpreter's stdin lock during shutdown, including on Windows.
+        with os.fdopen(os.dup(sys.stdin.fileno()), 'rb') as stream:
+            while True:
+                future = self.requests.get()
+                try:
+                    line = stream.readline()
+                except OSError:
+                    line = b''
+                try:
+                    self.loop.call_soon_threadsafe(self._deliver, future, line)
+                except RuntimeError:  # gateway exited while the agent was reading
+                    return
+                if not line:
+                    return
+
+    @staticmethod
+    def _deliver(future, line):
+        if not future.done():
+            future.set_result(line)
+
+    async def readline(self):
+        future = self.loop.create_future()
+        self.requests.put(future)
+        await asyncio.wait((future, self.lost), return_when=asyncio.FIRST_COMPLETED)
+        return b'' if self.lost.done() else future.result()
+
+
+async def pipe_session(child, first_line, catalog, agent):
     """Connect the agent straight to the real server, unchanged, and learn its catalog."""
     flags = subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0
     child.generation += 1
     child.stay_awake = True
-    child.proc = await asyncio.create_subprocess_exec(
-        resolve(child.argv[0]), *child.argv[1:], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-        stderr=sys.stderr, creationflags=flags, limit=LIMIT)
+    outstanding = {}
+    try:
+        child.proc = await asyncio.create_subprocess_exec(
+            resolve(child.argv[0]), *child.argv[1:], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            stderr=sys.stderr, creationflags=flags, limit=LIMIT)
+    except OSError:
+        child.connection_lost(None)
+        try:
+            first = json.loads(first_line)
+        except ValueError:
+            return 1
+        if isinstance(first, dict) and 'id' in first:
+            emit({'id': first['id'], 'error': SESSION_LOST})
+        return 1
     if child.priority != 'normal':
         set_tree_priority(child.proc.pid, child.priority)
     child.last_call = time.time()
@@ -904,11 +1026,21 @@ async def pipe_session(child, first_line, catalog):
             msg = json.loads(line)
         except ValueError:
             return
-        if isinstance(msg, dict) and 'id' in msg and msg.get('method') in ('initialize', 'tools/list') + LISTS \
-                and not (msg.get('params') or {}).get('cursor'):
+        if not isinstance(msg, dict) or 'method' not in msg:
+            return
+        params = msg.get('params') if isinstance(msg.get('params'), dict) else {}
+        if msg['method'] == 'notifications/cancelled':
+            cancelled = json.dumps(params.get('requestId'))
+            outstanding.pop(cancelled, None)
+            learn['asked'].pop(cancelled, None)
+        if 'id' not in msg:
+            return
+        outstanding[json.dumps(msg['id'])] = msg['id']
+        if msg['method'] in ('initialize', 'tools/list') + LISTS and not params.get('cursor'):
             learn['asked'][json.dumps(msg['id'])] = msg['method']
             if msg['method'] == 'initialize':
-                learn['requested'] = (msg.get('params') or {}).get('protocolVersion')
+                child.awaiting_init = True
+                learn['requested'] = params.get('protocolVersion')
 
     def watch_down(line):
         try:
@@ -917,11 +1049,18 @@ async def pipe_session(child, first_line, catalog):
             return
         if isinstance(msg, dict) and msg.get('method') in (HOLD_REQUEST, HOLD_NOTIFY):
             return msg
-        if not isinstance(msg, dict) or 'method' in msg or 'result' not in msg:
+        if not isinstance(msg, dict) or 'method' in msg or 'id' not in msg:
             return
-        method = learn['asked'].pop(json.dumps(msg.get('id')), None)
+        if 'result' not in msg and 'error' not in msg:
+            return
+        token = json.dumps(msg['id'])
+        outstanding.pop(token, None)
+        method = learn['asked'].pop(token, None)
+        if 'result' not in msg:
+            return
         result = msg['result'] if isinstance(msg['result'], dict) else {}
         if method == 'initialize':
+            child.awaiting_init = False
             learn['hello'] = result
         elif method and not result.get('nextCursor'):
             if method == 'tools/list':
@@ -932,19 +1071,29 @@ async def pipe_session(child, first_line, catalog):
                 learn_now()
 
     async def up():
-        child.proc.stdin.write(first_line)
-        watch_up(first_line)
-        while line := await asyncio.to_thread(sys.stdin.buffer.readline):
-            watch_up(line)
+        line = first_line
+        while line:
             child.last_call = time.time()
             try:
                 child.proc.stdin.write(line)
                 await child.proc.stdin.drain()
-            except (ConnectionError, AttributeError):
+            except OSError:
+                child.connection_lost(child.proc)
                 return
+            line = await agent.readline()
+            if line:
+                watch_up(line)
 
     async def down():
         while line := await child.proc.stdout.readline():
+            if not line.endswith(b'\n'):
+                # An interrupted write is not a response. Never splice its
+                # partial bytes onto the JSON-RPC error that follows.
+                try:
+                    json.loads(line)
+                except ValueError:
+                    return
+                line += b'\n'
             hold = watch_down(line)
             if hold is not None:
                 await child.handle_hold(hold, child.proc)
@@ -954,40 +1103,39 @@ async def pipe_session(child, first_line, catalog):
 
     gw = Gateway(child, catalog)
     control = asyncio.create_task(gw.control_loop())
+    watch_up(first_line)
     downs = asyncio.create_task(down())
     ups = asyncio.create_task(up())
-    child_gone = False
     try:
-        done, _ = await asyncio.wait({ups, downs}, return_when=asyncio.FIRST_COMPLETED)
-        child_gone = downs in done and ups not in done
+        done, _ = await asyncio.wait({ups, downs, agent.lost}, return_when=asyncio.FIRST_COMPLETED)
+        if downs in done or child.lost.is_set():
+            child.connection_lost(child.proc)
+            for rid in outstanding.values():
+                emit({'id': rid, 'error': SESSION_LOST})
+            return 1
+        return 0
     finally:
-        control.cancel()
-        downs.cancel()
+        for task in (control, downs, ups):
+            task.cancel()
+        await asyncio.gather(control, downs, ups, return_exceptions=True)
         child.stay_awake = False
         await child.stop()
-        try:
-            (state_dir() / 'gateways' / ('%d.json' % os.getpid())).unlink()
-        except OSError:
-            pass
         learn_now()  # again at the end: lists the agent asked for later are kept too
-    if child_gone:  # the server ended the session; the agent sees end of stream
-        sys.stdout.flush()
-        os._exit(0)
 
 
 async def serve(child):
     catalog = load_catalog(child.client, child.name, child.scope)
-    first_line = await asyncio.to_thread(sys.stdin.buffer.readline)
+    agent = AgentInput(child)
+    first_line = await agent.readline()
     if not first_line:
-        return
+        return 0
     try:
         first = json.loads(first_line)
     except ValueError:
         first = None
     if not cached_session_possible(catalog, first):
         log(child.name, 'connecting directly for this session')
-        await pipe_session(child, first_line, catalog)
-        return
+        return await pipe_session(child, first_line, catalog, agent)
     gw = Gateway(child, catalog)
     control = asyncio.create_task(gw.control_loop())
 
@@ -1006,7 +1154,7 @@ async def serve(child):
 
     pending_first = [first_line]
     try:
-        while line := (pending_first.pop() if pending_first else await asyncio.to_thread(sys.stdin.buffer.readline)):
+        while not child.lost.is_set() and (line := pending_first.pop() if pending_first else await agent.readline()):
             try:
                 msg = json.loads(line)
             except ValueError:
@@ -1022,13 +1170,18 @@ async def serve(child):
                 await gw.deliver_reply(msg)
     finally:
         control.cancel()
-        for task in list(gw.tasks.values()):
-            task.cancel()
-        await child.stop()
-        try:
-            (state_dir() / 'gateways' / ('%d.json' % os.getpid())).unlink()
-        except OSError:
-            pass
+        tasks = list(gw.tasks.values())
+        if child.lost.is_set():
+            # Interrupt a blocked drain even if the server closed stdout only.
+            # Completed calls still return their known replies.
+            await child.stop()
+        else:
+            for task in tasks:
+                task.cancel()
+        await asyncio.gather(control, *tasks, return_exceptions=True)
+        if child.proc is not None:
+            await child.stop()
+    return 1 if child.lost.is_set() else 0
 
 
 def main(argv=None):
@@ -1058,10 +1211,21 @@ def main(argv=None):
                                                    catalog_path(a.client, a.name, a.scope)))
             finally:
                 await child.stop()
-        asyncio.run(go())
+        try:
+            asyncio.run(go())
+        except RPCError:
+            if not child.lost.is_set():
+                raise
+            return 1
         return 0
-    asyncio.run(serve(child))
-    return 0
+    try:
+        return asyncio.run(serve(child))
+    finally:
+        # The executor has finished any in-flight heartbeat write by now.
+        try:
+            (state_dir() / 'gateways' / ('%d.json' % os.getpid())).unlink()
+        except OSError:
+            pass
 
 
 if __name__ == '__main__':
