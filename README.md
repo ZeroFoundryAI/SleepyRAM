@@ -1,9 +1,9 @@
 ![SleepyRAM. Put idle MCP servers to sleep. Windows x64 by Zero Foundry.](docs/media/sleepyram.png)
 
 <p align="center">
-  <a href="https://github.com/ZeroFoundryAI/SleepyRAM/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/ZeroFoundryAI/SleepyRAM?style=flat-square&amp;color=55d9ff&amp;label=release"></a>
-  <a href="https://www.star-history.com/#ZeroFoundryAI/SleepyRAM&amp;Date"><img alt="GitHub stars" src="https://img.shields.io/github/stars/ZeroFoundryAI/SleepyRAM?style=flat-square&amp;color=ffbe4b&amp;label=stars"></a>
-  <a href="https://github.com/ZeroFoundryAI/SleepyRAM/releases"><img alt="Release asset downloads" src="https://img.shields.io/github/downloads/ZeroFoundryAI/SleepyRAM/total?style=flat-square&amp;color=55d9ff&amp;label=asset%20downloads"></a>
+  <a href="https://github.com/ZeroFoundryAI/SleepyRAM/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/ZeroFoundryAI/SleepyRAM?style=flat-square&amp;labelColor=0B4953&amp;color=53E0CF&amp;label=release"></a>
+  <a href="https://www.star-history.com/#ZeroFoundryAI/SleepyRAM&amp;Date"><img alt="GitHub stars" src="https://img.shields.io/github/stars/ZeroFoundryAI/SleepyRAM?style=flat-square&amp;labelColor=0B4953&amp;color=C3B9FF&amp;label=stars"></a>
+  <a href="https://github.com/ZeroFoundryAI/SleepyRAM/releases"><img alt="Release asset downloads" src="https://img.shields.io/github/downloads/ZeroFoundryAI/SleepyRAM/total?style=flat-square&amp;labelColor=0B4953&amp;color=53E0CF&amp;label=asset%20downloads"></a>
 </p>
 
 **SleepyRAM is a free Windows app for local MCP servers.** When your coding agent finishes reading a file, the file server can sit in memory for hours. SleepyRAM shuts it down after ten idle minutes and starts it again on the next call. Your agent keeps the tool in its list.
@@ -16,20 +16,24 @@
 
 ## Watch a tool sleep and wake
 
-![A test tool answers hello, closes after five idle seconds, then starts again and answers again. SleepyRAM stays connected.](docs/media/sleep-wake.gif)
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/sleep-wake-summary.gif">
+  <source media="(max-width: 600px)" srcset="docs/media/sleep-wake-phone.gif">
+  <img src="docs/media/sleep-wake.gif" alt="The test tool uses 10.2 MB, drops to 0 MB after five idle seconds, and uses 10.3 MB on the next call. SleepyRAM stays connected.">
+</picture>
 
-We set the timer to five seconds for this [v0.1.4 test replay](docs/live-gateway-checks.md#sleep-and-wake-replay). The meter shows the test tool's memory. It drops to zero when the tool closes. SleepyRAM stays connected.
+We set the timer to five seconds for this [v0.1.4 test replay](docs/live-gateway-checks.md#sleep-and-wake-replay). The test tool used 10.2 MB. When it closed, that fell to 0 MB. The next call started a fresh copy using 10.3 MB. SleepyRAM stayed connected.
 
 ## How much memory does it save?
 
-On one Windows PC, we ran 54 copies of the same read-only file server. One kept reading files while the other 53 sat idle. The server processes used **3.74 GiB less RAM (93.9%)** with SleepyRAM. The tradeoff was the wait for the first reply from each sleeping server.
+On one Windows PC, we ran 54 copies of the same read-only file server. One kept reading files while the other 53 sat idle. The server processes used **4.02 GB less RAM (93.9%)** with SleepyRAM. The tradeoff was the wait for the first reply from each sleeping server.
 
 | One busy server, 53 idle | Direct | SleepyRAM |
 |---|---:|---:|
-| Memory including gateways | 4,077 MiB | 247 MiB |
+| Memory including gateways | 4,275 MB | 259 MB |
 | Time for all 53 to answer again | 33 ms | 7.89 s |
 
-If your tools stay busy, you may save nothing. In a separate test with all eight servers loaded, SleepyRAM used about **15 MiB more**.
+If your tools stay busy, you may save nothing. In a separate test with all eight servers loaded, SleepyRAM used about **16 MB more**.
 
 [Read the v0.1.2 benchmark](BENCHMARK.md#v012) · [See the v0.1.3 repeat](BENCHMARK.md#v013) · [Check the v0.1.4 behavior tests](docs/live-gateway-checks.md#v014)
 
@@ -47,7 +51,11 @@ You can leave Auto off. To undo the change, close the agent, scan again and choo
 
 SleepyRAM works with local MCP servers your agent runs over standard input and output (stdio). You can use it with Claude Code, Codex, Cursor, Gemini CLI and VS Code. Setup varies by client. [Check your client](docs/agents.md) or [see which tools to leave alone](GUIDE.md#which-connections-should-stay-direct).
 
-## What's in v0.1.4?
+## What's new in v0.1.5?
+
+The Windows app has a new pixel icon with a violet sleep cap. The dashboard and widget use mint for active tools and lavender for sleeping ones. Memory readings now use MB and GB. If you already use SleepyRAM, [update the copy your tools run](desktop/README.md#update-the-windows-app).
+
+### Session support from v0.1.4
 
 If a tool returns a list in pages, SleepyRAM keeps your place for **15 minutes per bookmark** by default. When you reach the last page, normal sleep rules resume. If the bookmark expires, start the list again.
 

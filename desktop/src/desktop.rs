@@ -10,15 +10,30 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
-const INK: Color32 = Color32::from_rgb(20, 19, 55);
-const NAV: Color32 = Color32::from_rgb(14, 13, 44);
-const PAPER: Color32 = Color32::from_rgb(255, 246, 223);
-const SKY: Color32 = Color32::from_rgb(117, 229, 255);
-const SUN: Color32 = Color32::from_rgb(255, 206, 115);
-const DIM: Color32 = Color32::from_rgb(205, 204, 239);
-const LAV: Color32 = Color32::from_rgb(189, 178, 255);
-const LINE: Color32 = Color32::from_rgb(70, 67, 113);
-const TINT: Color32 = Color32::from_rgb(49, 45, 101);
+const INK: Color32 = Color32::from_rgb(7, 28, 41);
+const NAV: Color32 = Color32::from_rgb(5, 21, 32);
+const PAPER: Color32 = Color32::from_rgb(244, 250, 255);
+const MINT: Color32 = Color32::from_rgb(83, 224, 207);
+const ICE: Color32 = Color32::from_rgb(201, 234, 250);
+const DIM: Color32 = Color32::from_rgb(190, 218, 228);
+const LAV: Color32 = Color32::from_rgb(195, 185, 255);
+const LINE: Color32 = Color32::from_rgb(49, 93, 109);
+const TINT: Color32 = Color32::from_rgb(11, 73, 83);
+// Source units stay binary in the monitor, MCP payloads, and saved records.
+// Convert only when formatting readings for the desktop.
+fn mb(mib: f64) -> f64 {
+    mib * 1_048_576. / 1_000_000.
+}
+fn gb(gib: f64) -> f64 {
+    gib * 1_073_741_824. / 1_000_000_000.
+}
+fn memory_label(value: &V) -> String {
+    value
+        .as_f64()
+        .map(|n| format!("{:.0} MB", mb(n)))
+        .unwrap_or_else(|| "—".into())
+}
+
 fn bold(s: f32) -> FontId {
     FontId::new(s, FontFamily::Name("Chip".into()))
 }
@@ -48,13 +63,13 @@ fn btn(ui: &mut Ui, x: f32, y: f32, w: f32, h: f32, s: &str, kind: u8, enabled: 
             RichText::new(s)
                 .font(bold(if h < 33. { 14. } else { 16. }))
                 .color(if !enabled {
-                    Color32::from_rgb(142, 138, 177)
+                    Color32::from_rgb(145, 176, 191)
                 } else if kind == 2 {
                     INK
                 } else if kind == 3 {
                     PAPER
                 } else {
-                    SKY
+                    MINT
                 }),
         )
         .fill(if !enabled {
@@ -62,7 +77,7 @@ fn btn(ui: &mut Ui, x: f32, y: f32, w: f32, h: f32, s: &str, kind: u8, enabled: 
         } else {
             match kind {
                 1 => TINT,
-                2 => SUN,
+                2 => MINT,
                 _ => Color32::TRANSPARENT,
             }
         })
@@ -76,12 +91,12 @@ fn btn(ui: &mut Ui, x: f32, y: f32, w: f32, h: f32, s: &str, kind: u8, enabled: 
     }
     enabled && res.clicked()
 }
-fn sky(p: &Painter, r: Rect) {
+fn sky(p: &Painter, r: Rect, split: bool) {
     let mut m = Mesh::default();
     for (pt, c) in [
-        (r.left_top(), Color32::from_rgb(34, 29, 83)),
-        (r.right_top(), Color32::from_rgb(74, 61, 146)),
-        (r.right_bottom(), Color32::from_rgb(45, 40, 108)),
+        (r.left_top(), Color32::from_rgb(7, 28, 41)),
+        (r.right_top(), Color32::from_rgb(11, 73, 83)),
+        (r.right_bottom(), Color32::from_rgb(10, 49, 64)),
         (r.left_bottom(), INK),
     ] {
         m.colored_vertex(pt, c)
@@ -92,6 +107,11 @@ fn sky(p: &Painter, r: Rect) {
     for i in 0..53 {
         let x = r.left() + r.width() * ((i * 167 + 33) % 197) as f32 / 197.;
         let y = r.top() + r.height() * ((i * 101 + 7) % 157) as f32 / 157.;
+        // Keep the reading area clear. Split views put a mascot in each half.
+        let local = (x - r.left()) / r.width();
+        if (split && (local * 2.).fract() < 0.47) || (!split && local < 0.61) {
+            continue;
+        }
         let col = Color32::from_white_alpha(if i % 6 == 0 { 120 } else { 55 });
         p.circle_filled(pos2(x, y), if i % 5 == 0 { 1.6 } else { 0.9 }, col);
         if i % 13 == 0 {
@@ -130,11 +150,20 @@ fn fit(p: &Painter, x: f32, y: f32, w: f32, c: Color32, s: &str) {
 fn setup(ctx: &Context) {
     let mut fonts = FontDefinitions::default();
     fonts.font_data.insert(
-        "bricolage".into(),
-        FontData::from_static(include_bytes!("../ui/assets/Bricolage-ExtraBold.ttf")).into(),
+        "geist-semibold".into(),
+        FontData::from_static(include_bytes!("../ui/assets/Geist-SemiBold.ttf")).into(),
     );
     let mut names = fonts.families[&FontFamily::Proportional].clone();
-    names.insert(0, "bricolage".into());
+    names.insert(0, "geist-semibold".into());
+    fonts.font_data.insert(
+        "geist".into(),
+        FontData::from_static(include_bytes!("../ui/assets/Geist-Regular.ttf")).into(),
+    );
+    fonts
+        .families
+        .get_mut(&FontFamily::Proportional)
+        .unwrap()
+        .insert(0, "geist".into());
     fonts
         .families
         .insert(FontFamily::Name("Chip".into()), names);
@@ -152,7 +181,7 @@ fn setup(ctx: &Context) {
     style.spacing.button_padding = vec2(13., 9.);
     style.visuals.widgets.inactive.bg_fill = TINT;
     style.visuals.widgets.inactive.weak_bg_fill = TINT;
-    style.visuals.selection.bg_fill = Color32::from_rgb(58, 85, 140);
+    style.visuals.selection.bg_fill = Color32::from_rgb(14, 93, 104);
     ctx.set_style(style);
 }
 enum Event {
@@ -356,14 +385,14 @@ impl App {
         let sleep = rows.iter().filter(|r| r["state"] == "asleep").count();
         let awake = n - sleep;
         let busy = rows.iter().filter(|r| r["state"] == "busy").count();
-        let mem = rows.iter().filter_map(|r| r["mib"].as_f64()).sum::<f64>();
+        let mem = mb(rows.iter().filter_map(|r| r["mib"].as_f64()).sum::<f64>());
         let cpu = self.data["cpu"]
             .as_u64()
             .map(|n| format!("{n}%"))
             .unwrap_or_else(|| "…".into());
         let ram = self.data["free"]
             .as_f64()
-            .map(|n| format!("{n:.1} GiB"))
+            .map(|n| format!("{:.1} GB", gb(n)))
             .unwrap_or_else(|| "…".into());
         let health = self.data["health"].as_str().unwrap_or("Unknown").to_owned();
         let can = !self.demo && !self.busy && rows.iter().any(|r| r["eligible"] == true);
@@ -377,7 +406,7 @@ impl App {
                 w * 0.49,
                 14.,
                 13.,
-                SUN,
+                ICE,
                 if self.demo { "Demo" } else { "This PC" },
             );
             if btn(
@@ -398,7 +427,7 @@ impl App {
                 }))
             }
             let q = (h - 88.) * 0.5;
-            sky(&p, rect(0., 44., w, q));
+            sky(&p, rect(0., 44., w, q), true);
             for (i, (s, k)) in [
                 (sleep.to_string(), "Asleep"),
                 (awake.to_string(), "Awake"),
@@ -415,7 +444,7 @@ impl App {
                     x + 15.,
                     y - 31.,
                     if i < 2 { 36. } else { 25. },
-                    [PAPER, SUN, SKY, SKY][i],
+                    [PAPER, ICE, MINT, MINT][i],
                     s,
                 );
                 title(&p, x + 16., y + 7., 15., DIM, k);
@@ -424,7 +453,7 @@ impl App {
                         &p,
                         i == 1,
                         pos2(x + w * 0.353, y),
-                        f32::min(q * 0.95, w * 0.27),
+                        f32::min(q * 0.95, w * 0.22),
                     )
                 }
             }
@@ -471,7 +500,7 @@ impl App {
         if self.compact {
             let q = (h - 182.) * 0.5;
             let split = w * 0.5;
-            sky(&p, rect(0., 106., w, q));
+            sky(&p, rect(0., 106., w, q), true);
             line(&p, 0., 106. + q, w);
             p.line_segment([pos2(split, 106.), pos2(split, h - 76.)], (1., LINE));
             for i in 0..2 {
@@ -481,14 +510,14 @@ impl App {
                     &p,
                     i == 1,
                     pos2(x + split * 0.71, y),
-                    f32::min(q * 0.93, split * 0.51),
+                    f32::min(q * 0.79, split * 0.46),
                 );
                 title(
                     &p,
                     x + margin,
                     y - 77.,
                     68.,
-                    if i == 0 { LAV } else { SUN },
+                    if i == 0 { LAV } else { ICE },
                     if i == 0 { sleep } else { awake },
                 );
                 title(
@@ -551,13 +580,13 @@ impl App {
                     Align2::RIGHT_TOP,
                     v,
                     bold(18.),
-                    SKY,
+                    MINT,
                 );
                 p.rect_filled(rect(margin, yy + 29., len, 5.), 0., LINE);
                 p.rect_filled(
                     rect(margin, yy + 29., len * frac.clamp(0., 1.) as f32, 5.),
                     0.,
-                    if i == 0 { SKY } else { LAV },
+                    if i == 0 { MINT } else { LAV },
                 );
             }
             for (i, (name, value)) in [
@@ -583,9 +612,9 @@ impl App {
                     *value,
                     bold(18.),
                     if i == 1 && health != "Online" {
-                        SUN
+                        ICE
                     } else {
-                        SKY
+                        MINT
                     },
                 );
             }
@@ -626,13 +655,13 @@ impl App {
                 h - 45.,
                 15.,
                 DIM,
-                format!("{busy} working   ·   {mem:.1} MiB resident"),
+                format!("{busy} working   ·   {mem:.1} MB in use"),
             );
             return;
         }
         let top = 106.;
         let bh = (h * 0.314).clamp(196., 270.);
-        sky(&p, rect(0., top, w, bh));
+        sky(&p, rect(0., top, w, bh), false);
         let center = pos2(w * 0.805, top + bh * 0.5);
         for i in 0..2 {
             let pts = (0..=90)
@@ -651,7 +680,7 @@ impl App {
                 Stroke::new(1.0f32, Color32::from_white_alpha(74)),
             ));
         }
-        self.chip(&p, busy > 0, center, bh * 0.97);
+        self.chip(&p, busy > 0, center, bh * 0.80);
         title(
             &p,
             margin,
@@ -673,7 +702,7 @@ impl App {
             if n == 0 {
                 "Choose one trusted local MCP tool to get started.".into()
             } else {
-                format!("{awake} awake   ·   {busy} working   ·   {mem:.1} MiB resident")
+                format!("{awake} awake   ·   {busy} working   ·   {mem:.1} MB in use")
             },
         );
         if btn(
@@ -728,33 +757,26 @@ impl App {
         ui.put(
             rect(w - margin - 232., y, 232., 36.),
             TextEdit::singleline(&mut self.filter)
-                .hint_text("Find server or client")
+                .hint_text("Find server or agent")
                 .margin(Margin::same(8)),
         );
         let x = |f: f32| margin + f * (w - 2. * margin);
         let compact = w < 950.;
-        for (i, (f, name)) in [
+        for (f, name) in [
             (0., "Server"),
             (0.18, "Agent"),
             (0.35, "Last 60 seconds"),
             (0.57, "State"),
-            (0.735, "Resident"),
+            (0.735, "RAM used"),
             (0.89, "Hold"),
-        ]
-        .iter()
-        .enumerate()
-        {
+        ] {
             title(
                 &p,
-                x(*f),
+                x(f),
                 y + 57.,
                 if compact { 13. } else { 15. },
                 LAV,
-                if !compact && i == 4 {
-                    "Resident memory"
-                } else {
-                    *name
-                },
+                name,
             );
         }
         line(&p, margin, y + 86., w - 2. * margin);
@@ -787,14 +809,14 @@ impl App {
                             if sec - t < 5. {
                                 p.add(Shape::line(
                                     vec![prev, pos2(pt.x, prev.y), pt],
-                                    (2., [LAV, SKY, SUN][l]),
+                                    (2., [LAV, MINT, ICE][l]),
                                 ));
                             }
                         }
                         last = Some((pt, state, t));
                     }
                     if let Some((pt, l, _)) = last {
-                        p.circle_filled(pt, 2.5, [LAV, SKY, SUN][l]);
+                        p.circle_filled(pt, 2.5, [LAV, MINT, ICE][l]);
                     }
                     let held = r["held"].as_u64().unwrap_or(0);
                     let label = match s {
@@ -810,8 +832,8 @@ impl App {
                         y,
                         if compact { 14. } else { 16. },
                         match s {
-                            "busy" => SUN,
-                            "awake" => SKY,
+                            "busy" => ICE,
+                            "awake" => MINT,
                             _ => LAV,
                         },
                         label,
@@ -827,7 +849,7 @@ impl App {
                         } else {
                             r["mib"]
                                 .as_f64()
-                                .map(|n| format!("{n:.1} MiB"))
+                                .map(|n| format!("{:.1} MB", mb(n)))
                                 .unwrap_or_else(|| "—".into())
                         },
                     );
@@ -840,7 +862,7 @@ impl App {
                             rct.left() + 6.,
                             y,
                             14.,
-                            SKY,
+                            MINT,
                             if held > 0 { "Release" } else { "15 min" },
                         );
                         if b.clicked() {
@@ -892,10 +914,10 @@ impl App {
         let bh = (w * 0.30).clamp(256., 340.);
         let offset = ui.cursor().top();
         let y = offset;
-        sky(&p, rect(0., y, w, bh));
+        sky(&p, rect(0., y, w, bh), false);
         let fs = (w * 0.057).clamp(42., 72.);
         title(&p, margin, y + 22., fs, PAPER, "One file.");
-        title(&p, margin, y + 22. + fs, fs, SKY, "One wake-up.");
+        title(&p, margin, y + 22. + fs, fs, MINT, "One wake-up.");
         let by = y + 35. + 2. * fs;
         text(
             &p,
@@ -919,7 +941,7 @@ impl App {
             margin,
             by + 82.,
             14.,
-            SKY,
+            MINT,
             if self.old {
                 "Original Python gateway"
             } else {
@@ -942,9 +964,9 @@ impl App {
         for (j, offset) in [-0.16, 0., 0.16].iter().enumerate() {
             let active = i == 1 && j == 1;
             let size = if j == 1 {
-                (w * 0.19).min(209.)
+                (w * 0.17).min(185.)
             } else {
-                (w * 0.108).min(123.)
+                (w * 0.095).min(111.)
             };
             let c = center + vec2(w * offset, if j == 1 { -13. } else { 37. });
             self.chip(&p, active, c, size);
@@ -960,7 +982,7 @@ impl App {
                 Align2::CENTER_TOP,
                 if active { "Awake" } else { "Asleep" },
                 bold(14.),
-                if active { SUN } else { LAV },
+                if active { ICE } else { LAV },
             );
         }
         let y = y + bh + 15.;
@@ -990,9 +1012,9 @@ impl App {
         p.text(
             pos2(w - margin, y),
             Align2::RIGHT_TOP,
-            format!("{:.1} MiB", samples[i]["memory"].as_f64().unwrap()),
+            format!("{:.1} MB", mb(samples[i]["memory"].as_f64().unwrap())),
             bold(29.),
-            SKY,
+            MINT,
         );
         p.text(
             pos2(w - margin, y + 34.),
@@ -1031,11 +1053,11 @@ impl App {
                 pos2(x, y + 82.),
                 pos2(x + len * (self.elapsed / end) as f32, y + 82.),
             ],
-            (3., SUN),
+            (3., ICE),
         );
         for (k, t) in [0., mid, end].iter().enumerate() {
             let cx = x + len * (*t / end) as f32;
-            p.circle_filled(pos2(cx, y + 82.), 6., if i == k { SUN } else { LAV });
+            p.circle_filled(pos2(cx, y + 82.), 6., if i == k { ICE } else { LAV });
             if btn(
                 ui,
                 cx - 50.,
@@ -1124,7 +1146,7 @@ impl App {
                 x,
                 y + 60.,
                 20.,
-                SKY,
+                MINT,
                 if col == 0 {
                     "After idle"
                 } else {
@@ -1141,12 +1163,12 @@ impl App {
                 p.rect_filled(
                     rect(x + 74., yy + 5., len * n as f32 / 400., 10.),
                     0.,
-                    [LAV, SUN, SKY][k],
+                    [LAV, ICE, MINT][k],
                 );
                 p.text(
                     pos2(x + ww, yy),
                     Align2::RIGHT_TOP,
-                    format!("{n:.2} MiB"),
+                    format!("{:.2} MB", mb(n)),
                     bold(15.),
                     PAPER,
                 );
@@ -1190,7 +1212,14 @@ impl App {
             self.more = !self.more
         }
         if self.more {
-            text(&p,margin,y+109.,15.,PAPER,"Five paired trials. Each server allocated 96 MiB. Totals include gateway processes.");
+            text(
+                &p,
+                margin,
+                y + 109.,
+                15.,
+                PAPER,
+                "Five paired trials. Each server allocated about 101 MB. Totals include gateways.",
+            );
             text(
                 &p,
                 margin,
@@ -1210,7 +1239,7 @@ impl App {
             ui.label(RichText::new(s).font(bold(39.)).color(PAPER));
         };
         let label = |ui: &mut Ui, s: &str| {
-            ui.label(RichText::new(s).font(bold(22.)).color(SKY));
+            ui.label(RichText::new(s).font(bold(22.)).color(MINT));
         };
         if self.tab == 1 {
             heading(ui, "Connect one tool.");
@@ -1230,7 +1259,7 @@ impl App {
                 }
             });
             ui.colored_label(
-                SUN,
+                ICE,
                 if self.demo {
                     "Example tools only. Scanning and changes are disabled."
                 } else {
@@ -1265,7 +1294,7 @@ impl App {
                         item["scope"].as_str().unwrap_or("User")
                     ));
                     if let Some(reason) = item["reason"].as_str() {
-                        ui.colored_label(SUN, reason);
+                        ui.colored_label(ICE, reason);
                     }
                 });
             }
@@ -1285,9 +1314,13 @@ impl App {
             if self.data["live"].is_object()
                 && self.data["live"]["version"].as_str() != Some(env!("CARGO_PKG_VERSION"))
             {
-                ui.colored_label(SUN, "An older controller is running. Stop Auto, wait for Offline, then start it here.");
+                ui.colored_label(ICE, "An older controller is running. Stop Auto, wait for Offline, then start it here.");
             } else {
-                ui.label(concat!("SleepyRAM ", env!("CARGO_PKG_VERSION"), "   ·   Gateways work independently of Auto."));
+                ui.label(concat!(
+                    "SleepyRAM ",
+                    env!("CARGO_PKG_VERSION"),
+                    "   ·   Gateways work independently of Auto."
+                ));
             }
             ui.separator();
             label(ui, "Open SleepyRAM in");
@@ -1337,7 +1370,7 @@ impl App {
                     self.run("open-history", &ctx)
                 }
                 if self.data["live"]["log_error"] == true {
-                    ui.colored_label(SUN, "Could not write the local performance log.");
+                    ui.colored_label(ICE, "Could not write the local performance log.");
                 } else if self.data["live"]["logging"] == true {
                     ui.label("Local totals every minute. Seven rotating daily files.");
                 } else if enabled {
@@ -1464,10 +1497,10 @@ impl App {
                     ui.add(e::Label::new(prompt).wrap().selectable(true));
                 } else {
                     ui.label(format!(
-                        "Unload requests   {}     Free before   {} MiB     After   {} MiB",
+                        "Unload requests   {}     Free before   {}     After   {}",
                         self.answer["asked"],
-                        self.answer["free_before_mib"],
-                        self.answer["free_after_mib"]
+                        memory_label(&self.answer["free_before_mib"]),
+                        memory_label(&self.answer["free_after_mib"])
                     ));
                 }
             }
@@ -1477,19 +1510,21 @@ impl App {
                 label(
                     ui,
                     &format!(
-                        "CPU {}%     RAM {} MiB free     {} leases",
-                        m["cpu"], m["free"], m["leases"]
+                        "CPU {}%     RAM {} free     {} leases",
+                        m["cpu"],
+                        memory_label(&m["free"]),
+                        m["leases"]
                     ),
                 );
                 let rates = &self.metrics["io"];
                 let rate = |k: &str| {
                     rates[k]
                         .as_f64()
-                        .map(|v| format!("{v:.1}"))
+                        .map(|v| format!("{:.1}", mb(v)))
                         .unwrap_or_else(|| "—".into())
                 };
                 ui.label(format!(
-                    "Disk read {} MiB/s   ·   Write {} MiB/s   ·   Network {} MiB/s",
+                    "Disk read {} MB/s   ·   Write {} MB/s   ·   Network {} MB/s",
                     rate("read"),
                     rate("write"),
                     rate("network")
@@ -1497,8 +1532,10 @@ impl App {
                 let g = &m["gpu"];
                 if g.is_object() {
                     ui.label(format!(
-                        "GPU {}%   ·   VRAM {} MiB free   ·   {} °C",
-                        g["busy"], g["free"], g["temp"]
+                        "GPU {}%   ·   VRAM {} free   ·   {} °C",
+                        g["busy"],
+                        memory_label(&g["free"]),
+                        g["temp"]
                     ));
                 }
                 ui.label(
@@ -1514,8 +1551,8 @@ impl App {
                             self.run(&format!("focus:{}", row[1]), &ctx)
                         }
                         ui.label(format!(
-                            "{} MiB     {}     PID {}",
-                            row[0],
+                            "{}     {}     PID {}",
+                            memory_label(&row[0]),
                             row[2].as_str().unwrap_or(""),
                             row[1]
                         ));
@@ -1585,7 +1622,7 @@ impl App {
                 );
                 title(&p, 63., 18., 22., PAPER, "Sleepy");
                 let a = p.layout_no_wrap("Sleepy".into(), bold(22.), PAPER).size().x;
-                title(&p, 63. + a, 18., 22., SKY, "RAM");
+                title(&p, 63. + a, 18., 22., MINT, "RAM");
                 let narrow = w < 955.;
                 let mut x = if narrow { 198. } else { w * 0.235 };
                 for (i, s) in [
@@ -1615,7 +1652,7 @@ impl App {
                         self.message.clear();
                     }
                     if self.tab == i {
-                        p.rect_filled(rect(x + 6., 60., width - 12., 3.), 0., SKY);
+                        p.rect_filled(rect(x + 6., 60., width - 12., 3.), 0., MINT);
                     }
                     x += width;
                 }
@@ -1630,7 +1667,7 @@ impl App {
                         "Local"
                     },
                     bold(14.),
-                    SUN,
+                    ICE,
                 );
                 line(&p, 0., 63., w);
                 if self.tab == 0 {
@@ -1657,7 +1694,7 @@ impl App {
                 if !self.message.is_empty() {
                     let r = rect(0., h - 39., w, 39.);
                     p.rect_filled(r, 0., NAV);
-                    text(&p, 18., h - 30., 15., SUN, &self.message);
+                    text(&p, 18., h - 30., 15., ICE, &self.message);
                 }
             });
         self.confirmation(ctx)
@@ -1828,6 +1865,70 @@ mod tests {
         assert!(commands
             .iter()
             .any(|c| matches!(c, OutputCommand::CopyText(text) if text == &expected)));
+    }
+    #[test]
+    fn decimal_memory_labels_do_not_relabel_binary_units() {
+        assert_eq!(format!("{:.1}", mb(9.7)), "10.2");
+        assert_eq!(format!("{:.1}", mb(9.8)), "10.3");
+        assert_eq!(format!("{:.1}", gb(12.4)), "13.3");
+        assert_eq!(memory_label(&json!(4077.02)), "4275 MB");
+        assert_eq!(memory_label(&json!(247.26)), "259 MB");
+        assert_eq!(memory_label(&json!(0)), "0 MB");
+        assert_eq!(memory_label(&V::Null), "—");
+    }
+    #[test]
+    fn dashboard_labels_and_navigation_fit() {
+        let ctx = Context::default();
+        let mut app = App::new(&ctx, true, false, false);
+        app.metrics = json!({
+            "metrics":{"cpu":28, "free":1024, "leases":0, "gpu":{"busy":2, "free":4096, "temp":38}},
+            "io":{"read":9.7,"write":9.8,"network":0.0},
+            "processes":[[1024, 1, "sample"]]
+        });
+        for (w, h) in [(780., 550.), (840., 665.), (955., 665.), (1200., 810.)] {
+            for tab in 0..=4 {
+                app.tab = tab;
+                let out = ctx.run(
+                    RawInput {
+                        screen_rect: Some(rect(0., 0., w, h)),
+                        ..Default::default()
+                    },
+                    |ctx| app.paint(ctx),
+                );
+                let mut tabs = Vec::new();
+                let mut labels = Vec::new();
+                for shape in &out.shapes {
+                    if let Shape::Text(text) = &shape.shape {
+                        let caption = text.galley.text();
+                        assert!(
+                            !caption.contains("MiB") && !caption.contains("GiB"),
+                            "{caption}"
+                        );
+                        labels.push(caption);
+                        if matches!(
+                            caption,
+                            "Activity"
+                                | "Connect tools"
+                                | "Test results"
+                                | "Controls"
+                                | "This PC"
+                                | "Demo"
+                                | "Replay"
+                        ) && text.pos.y < 60.
+                        {
+                            tabs.push(text.visual_bounding_rect());
+                        }
+                    }
+                }
+                assert_eq!(tabs.len(), 6, "width {w}, tab {tab}");
+                assert!(tabs.windows(2).all(|pair| pair[0].right() < pair[1].left()));
+                assert!(tabs.last().unwrap().right() < w);
+                if tab == 4 {
+                    assert!(labels.iter().any(|s| s.contains("1074 MB free")));
+                    assert!(labels.iter().any(|s| s.contains("10.2 MB/s")));
+                }
+            }
+        }
     }
     #[test]
     fn navigation() {

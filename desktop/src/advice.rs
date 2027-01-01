@@ -52,7 +52,10 @@ fn budget(args: &V, strings: bool) -> Result<V> {
 }
 
 fn request(job: V) -> String {
-    let sample = agent::totals();
+    request_with_totals(job, &agent::totals())
+}
+
+fn request_with_totals(job: V, sample: &V) -> String {
     let gpu = &sample["gpu"];
     let totals = json!({
         "cpu_percent":sample["cpu"].as_u64(), "cpu_slots":sample["slots"].as_u64(),
@@ -60,7 +63,7 @@ fn request(job: V) -> String {
         "gpu_percent":gpu["busy"].as_u64(), "gpu_temperature_c":gpu["temp"].as_u64(),
         "vram_available_mib":gpu["free"].as_u64(), "vram_total_mib":gpu["total"].as_u64()
     });
-    format!("SleepyRAM resource check. Using only this snapshot, should I run the proposed job now or conserve resources? Leave 2048 MiB of RAM for interactive work. Treat null readings as unknown. Flag missing data if it matters. Give one short reason and one next measurement. Advice only. Do not use tools, start jobs, change settings, reserve resources or unload models.\nProposed job {job}\nCurrent totals {totals}")
+    format!("SleepyRAM resource check. Using only this snapshot, should I run the proposed job now or conserve resources? Leave about 2.15 GB of RAM for interactive work. Treat null readings as unknown. Flag missing data if it matters. Give one short reason and one next measurement. Advice only. Do not use tools, start jobs, change settings, reserve resources or unload models.\nProposed job {job}\nCurrent totals {totals}")
 }
 
 pub fn get(params: &V) -> Result<V> {
@@ -98,6 +101,28 @@ pub fn cli(args: &[String]) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn human_readable_prompt_preserves_metric_fields() {
+        let job = json!({"threads":2,"ram_mib":1024,"vram_mib":0});
+        let prompt = request_with_totals(job.clone(), &json!({"free":2048,"total":4096}));
+        let mut lines = prompt.lines();
+        let message = lines.next().unwrap();
+        assert!(message.contains("about 2.15 GB"));
+        assert!(!message.contains("MiB"));
+        let proposed = lines.next().unwrap().strip_prefix("Proposed job ").unwrap();
+        let totals = lines
+            .next()
+            .unwrap()
+            .strip_prefix("Current totals ")
+            .unwrap();
+        assert_eq!(serde_json::from_str::<V>(proposed).unwrap(), job);
+        assert_eq!(
+            serde_json::from_str::<V>(totals).unwrap()["ram_available_mib"],
+            2048
+        );
+        assert!(lines.next().is_none());
+    }
+
     #[test]
     fn validate_before_sampling() {
         assert_eq!(

@@ -2,6 +2,15 @@
 
 [Download the Windows app](https://github.com/ZeroFoundryAI/SleepyRAM/releases/latest) · [Update an existing setup](desktop/README.md#update-the-windows-app) · [All releases](https://github.com/ZeroFoundryAI/SleepyRAM/releases)
 
+## What changed in v0.1.5
+
+- Find SleepyRAM on the taskbar by its mint memory chip and violet sleep cap.
+- The Windows dashboard, compact view and widget use the same colors and type. The labels still tell you which tools are awake, working or asleep.
+- The Windows app displays memory in decimal MB and GB. Existing automation still receives the same units as before.
+- The README includes a smaller replay for phones and a still summary for readers who prefer reduced motion.
+
+[Update the Windows app](desktop/README.md#update-the-windows-app) · [Verify the download](README.md#verify)
+
 ## What changed in v0.1.4
 
 - **What happens between pages?** If the server gives you a bookmark for the next page, SleepyRAM gives you 15 minutes by default to use it. Each new bookmark gets a fresh timer. The hold ends when the last page arrives. If a bookmark expires, start from page one.

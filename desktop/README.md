@@ -2,6 +2,10 @@
 
 Download [SleepyRAM.exe](https://github.com/ZeroFoundryAI/SleepyRAM/releases/latest/download/SleepyRAM.exe) and [verify it](../README.md#verify) before opening it. That single file contains the Rust gateway, setup, local controller, job queue, dashboard and widget. The native Rust interface uses egui and a software renderer with Windows GDI, with embedded artwork, fonts and numeric evidence. SleepyRAM does not need Python, Git, Node or Rust on the user's PC. Keep the runtimes required by your own tools.
 
+## Reading the dashboard
+
+In v0.1.5, the Windows app uses MB and GB for memory. One MB is 1,000,000 bytes. Older benchmark files and machine-readable fields with names ending in `_mib` still use 1,048,576 bytes per unit. The same amount of memory can look slightly larger in MB.
+
 ## Local Auto and history
 
 Choose **Controls**, then **Start local** to turn on the controller. **Enable logging** records local totals about once a minute. **Open logs** shows the rotating CSV files. **Stop logging** keeps the controller running and preserves existing files. Auto and history both start off on a new PC.

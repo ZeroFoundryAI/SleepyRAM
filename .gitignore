@@ -31,7 +31,8 @@
 !/desktop/ui/evidence.json
 !/desktop/ui/assets/
 !/desktop/ui/assets/*.webp
-!/desktop/ui/assets/Bricolage-ExtraBold.ttf
+!/desktop/ui/assets/Geist-Regular.ttf
+!/desktop/ui/assets/Geist-SemiBold.ttf
 !/desktop/ui/assets/OFL.txt
 !/desktop/ui/assets/sleepyram.ico
 !/pcguvnah/
@@ -86,3 +87,5 @@
 !/docs/media/sleepyram.png
 !/docs/media/windows.png
 !/docs/media/sleep-wake.gif
+!/docs/media/sleep-wake-phone.gif
+!/docs/media/sleep-wake-summary.gif
