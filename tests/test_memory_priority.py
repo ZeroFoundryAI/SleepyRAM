@@ -143,11 +143,22 @@ class WindowsHint(unittest.TestCase):
         handle = None
         try:
             process = psutil.Process(child.pid)
-            handle = mp.api.OpenProcess(0x1000, False, child.pid)
+            # Hosted runners can start children with a reduced memory priority.
+            # Set both starting states explicitly on this disposable child only.
+            handle = mp.api.OpenProcess(0x1200, False, child.pid)
             self.assertTrue(handle)
-            if mp.read_priority(handle) != mp.NORMAL:
-                self.skipTest("Worker already has non-default memory priority")
-            hints.sync({(child.pid, process.create_time()): process})
+            active = {(child.pid, process.create_time()): process}
+            self.assertTrue(mp.write_priority(handle, mp.BELOW_NORMAL))
+            self.assertEqual(mp.read_priority(handle), mp.BELOW_NORMAL)
+            hints.sync(active)
+            self.assertEqual(hints.confirmed(), 0)
+            hints.sync({})
+            self.assertEqual(mp.read_priority(handle), mp.BELOW_NORMAL)
+
+            self.assertTrue(mp.write_priority(handle, mp.NORMAL))
+            self.assertEqual(mp.read_priority(handle), mp.NORMAL)
+            hints.sync(active)
+            self.assertEqual(hints.confirmed(), 1)
             self.assertEqual(mp.read_priority(handle), mp.BELOW_NORMAL)
             hints.sync({})
             self.assertEqual(mp.read_priority(handle), mp.NORMAL)
