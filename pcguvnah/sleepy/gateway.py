@@ -200,20 +200,29 @@ def tree_rss(pid):
 
 
 def tree_has_tcp(pid):
-    """Best effort for unmodified servers. Never save or log socket details."""
+    """Return None for an incomplete OS snapshot. Never log socket details."""
     psutil = ps()
     if psutil is None:
-        return False
+        return False  # Standalone installs without psutil rely on explicit holds.
     active = (psutil.CONN_LISTEN, psutil.CONN_ESTABLISHED, psutil.CONN_SYN_SENT, psutil.CONN_SYN_RECV)
-    for proc in tree(pid):
+    try:
+        procs = tree(pid)
+    except (OSError, RuntimeError):
+        return None
+    complete = bool(procs)
+    for proc in procs:
         try:
             # psutil < 6 used Process.connections().
             inspect = getattr(proc, 'net_connections', None) or proc.connections
             if any(item.status in active for item in inspect(kind='tcp')):
                 return True
-        except (psutil.Error, OSError, NotImplementedError):
-            continue  # denied or exited processes are not observable
-    return False
+        except psutil.NoSuchProcess:
+            continue  # This helper exited during the scan.
+        except (psutil.Error, OSError, RuntimeError):
+            # Windows can fail GetExtendedTcpTable with RuntimeError. Keep
+            # looking for positive evidence in the remaining helpers.
+            complete = False
+    return False if complete else None
 
 
 def set_tree_priority(pid, level):
@@ -542,6 +551,8 @@ class Child:
             return 'protected', None
         if self.holds:
             return 'page', max(0, math.ceil(min(self.holds.values()) - time.monotonic()))
+        if self.tcp_held is None:
+            return 'checking', None
         if self.tcp_held:
             return 'connection', None
         return 'idle', None
@@ -617,7 +628,7 @@ class Child:
                 if self.proc is not proc or self.last_call != last or not eligible():
                     return False
                 self.tcp_held = connected
-                if connected:
+                if connected is not False:
                     self.arm_timer(delay=5)
                     return False
                 await self.stop()

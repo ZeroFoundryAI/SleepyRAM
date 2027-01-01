@@ -118,3 +118,37 @@ def test_tcp_defers_sleep_only_until_close(tmp_path, kind):
             assert client.call('tools/call', 5, name='ping', arguments={})['worker'] != opened['worker']
         finally:
             client.close()
+
+
+@pytest.mark.parametrize('failure', ['table', 'denied', 'tree'])
+def test_python_rechecks_unavailable_tcp_status(monkeypatch, failure):
+    """A failed connection snapshot is neither an idle signal nor a live socket."""
+    import asyncio
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock, Mock
+
+    import psutil
+    from pcguvnah.sleepy import gateway
+
+    async def run():
+        child = gateway.Child('test', 'fixture', [], 5, 10)
+        child.proc = SimpleNamespace(pid=1, returncode=None)
+        child.stop = AsyncMock()
+        helper = Mock()
+        error = psutil.AccessDenied() if failure == 'denied' else RuntimeError('GetExtendedTcpTable failed')
+        helper.net_connections.side_effect = [error, []] if failure != 'tree' else [[]]
+        root = Mock()
+        root.net_connections.return_value = []
+        snapshot = Mock(side_effect=[[] if failure == 'tree' else [root, helper], [root, helper]])
+        monkeypatch.setattr(gateway, 'tree', snapshot)
+
+        assert not await child.nap(0)
+        child.stop.assert_not_awaited()
+        assert child.awake_reason() == ('checking', None)
+        assert child.timer and not child.timer.cancelled()
+        child.timer.cancel()
+        assert await child.nap(0, child.stamp)
+        child.stop.assert_awaited_once()
+        assert not child.checking_tcp
+
+    asyncio.run(run())
