@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 import queue
+import socket
 import subprocess
 import sys
 import threading
@@ -81,10 +82,15 @@ def worker():
 if __name__ == '__main__':
     if sys.argv[-1] == '--keep-stdout':
         home = Path(os.environ['SLEEPY_RAM_HOME'])
-        (home / 'inherited').touch()
-        deadline = time.monotonic() + 16
-        while not (home / 'release').exists() and time.monotonic() < deadline:
-            time.sleep(.025)
+        with socket.socket() as server:
+            server.bind(('127.0.0.1', 0))
+            server.listen()
+            ready = home / 'inherited'
+            ready.with_suffix('.tmp').write_text(str(server.getsockname()[1]))
+            ready.with_suffix('.tmp').replace(ready)
+            deadline = time.monotonic() + 16
+            while not (home / 'release').exists() and time.monotonic() < deadline:
+                time.sleep(.025)
         raise SystemExit(0)
     raise SystemExit(worker())
 
@@ -225,14 +231,22 @@ def test_unexpected_disconnect(tmp_path, cached, mode, event):
         client.close()
 
 
-def test_cached_worker_dies_with_inherited_stdout(tmp_path):
-    client = Client(tmp_path, True, 'ordinary')
+@pytest.mark.parametrize('cached', [False, True], ids=['fresh', 'cached'])
+def test_worker_dies_with_inherited_stdout(tmp_path, cached):
+    client = Client(tmp_path, cached, 'ordinary')
     try:
-        client.setup(True, 'ordinary')
+        client.setup(cached, 'ordinary')
         client.send('tools/call', 'write', name='record', arguments={'value': PRIVATE, 'inherit': True})
         client.finish({'write'})
         assert (tmp_path / 'inherited').exists()
         assert (tmp_path / 'writes').read_text().splitlines() == ['once']
+        if sys.platform == 'win32':
+            # A gateway error alone cannot prove a tunnel helper is gone.
+            port = int((tmp_path / 'inherited').read_text())
+            with socket.socket() as probe:
+                probe.settimeout(3)
+                with pytest.raises(ConnectionRefusedError):
+                    probe.connect(('127.0.0.1', port))
     finally:
         (tmp_path / 'release').touch()
         client.close()

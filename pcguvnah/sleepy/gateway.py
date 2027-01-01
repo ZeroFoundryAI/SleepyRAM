@@ -272,6 +272,48 @@ def kill_tree(pid):
 
 # ---------------------------------------------------------------- the real server
 
+def own_windows_tree(proc):
+    """Keep control of tunnel helpers even after their parent has exited."""
+    if os.name != 'nt':
+        return None
+    import ctypes as c
+    import weakref
+    from ctypes.wintypes import DWORD, HANDLE
+
+    class BasicLimits(c.Structure):
+        _fields_ = [('per_process_time', c.c_int64), ('per_job_time', c.c_int64),
+                    ('flags', DWORD), ('minimum_ws', c.c_size_t), ('maximum_ws', c.c_size_t),
+                    ('active_processes', DWORD), ('affinity', c.c_size_t),
+                    ('priority', DWORD), ('scheduling', DWORD)]
+
+    class ExtendedLimits(c.Structure):
+        _fields_ = [('basic', BasicLimits), ('io_counters', c.c_uint64 * 6),
+                    ('memory_limits_and_peaks', c.c_size_t * 4)]
+
+    kernel = c.WinDLL('kernel32', use_last_error=True)
+    kernel.CreateJobObjectW.restype = HANDLE
+    kernel.CreateJobObjectW.argtypes = [c.c_void_p, c.c_wchar_p]
+    kernel.SetInformationJobObject.argtypes = [HANDLE, c.c_int, c.c_void_p, DWORD]
+    kernel.AssignProcessToJobObject.argtypes = [HANDLE, HANDLE]
+    kernel.CloseHandle.argtypes = [HANDLE]
+    job = kernel.CreateJobObjectW(None, None)
+    try:
+        # Use the original process handle. Reopening a PID can target a
+        # different process if the worker died during initialization.
+        popen = proc._transport.get_extra_info('subprocess')
+        limits = ExtendedLimits()
+        limits.basic.flags = 0x2000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+        if (job and kernel.SetInformationJobObject(job, 9, c.byref(limits), c.sizeof(limits))
+                and kernel.AssignProcessToJobObject(job, int(popen._handle))):
+            return weakref.finalize(proc, kernel.CloseHandle, job)
+    except (AttributeError, TypeError, ValueError):
+        pass  # Alternative event loops may not expose a Popen handle.
+    if job:
+        kernel.CloseHandle(job)
+    log('Windows could not group this tool. Helpers may outlive a crash.')
+    return None
+
+
 class Child:
     """The real MCP server, started on demand and stopped when idle."""
 
@@ -279,6 +321,7 @@ class Child:
         self.client, self.name, self.argv, self.scope = client, name, argv, scope
         self.idle, self.startup = idle, startup
         self.proc = None
+        self.close_job = None
         self.reader = None
         self.lost = asyncio.Event()  # terminal for this agent, unlike deliberate sleep
         self.pending = {}
@@ -409,6 +452,7 @@ class Child:
             *argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
             stderr=sys.stderr if self.on_request else subprocess.DEVNULL,
             creationflags=flags, limit=LIMIT)
+        self.close_job = own_windows_tree(self.proc)
         if self.priority != 'normal':
             set_tree_priority(self.proc.pid, self.priority)
         self.reader = asyncio.create_task(self.read_loop(self.proc))
@@ -443,13 +487,17 @@ class Child:
             self.timer = None
         self.tcp_held = False
         proc, self.proc = self.proc, None
+        close_job, self.close_job = self.close_job, None
         reader, self.reader = self.reader, None
         if reader:
             reader.cancel()
         if proc is None:
             return
+        if close_job:
+            close_job()
         if proc.returncode is None:
-            await asyncio.to_thread(kill_tree, proc.pid)
+            if not close_job:
+                await asyncio.to_thread(kill_tree, proc.pid)
             try:
                 await asyncio.wait_for(proc.wait(), 5)
             except asyncio.TimeoutError:
@@ -993,6 +1041,7 @@ async def pipe_session(child, first_line, catalog, agent):
         child.proc = await asyncio.create_subprocess_exec(
             resolve(child.argv[0]), *child.argv[1:], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
             stderr=sys.stderr, creationflags=flags, limit=LIMIT)
+        child.close_job = own_windows_tree(child.proc)
     except OSError:
         child.connection_lost(None)
         try:
