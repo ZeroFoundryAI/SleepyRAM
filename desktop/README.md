@@ -1,6 +1,6 @@
 # SleepyRAM for Windows x64
 
-Download **SleepyRAM.exe** from a trusted release and open it. That single file contains the Rust gateway, setup, local controller, job queue, dashboard and widget. The native Rust interface uses egui and a software renderer with Windows GDI, with embedded artwork, fonts and numeric evidence. SleepyRAM does not need Python, Git, Node or Rust on the user's PC. Keep the runtimes required by your own tools.
+Download [SleepyRAM.exe](https://github.com/ZeroFoundryAI/SleepyRAM/releases/latest/download/SleepyRAM.exe) and [verify it](../README.md#verify) before opening it. That single file contains the Rust gateway, setup, local controller, job queue, dashboard and widget. The native Rust interface uses egui and a software renderer with Windows GDI, with embedded artwork, fonts and numeric evidence. SleepyRAM does not need Python, Git, Node or Rust on the user's PC. Keep the runtimes required by your own tools.
 
 ## Local Auto and history
 
@@ -12,9 +12,27 @@ For optional sign-in launch, open `shell:startup` from **Win + R** and add a sho
 
 1. Set up a local MCP server in your agent. Choose a stateless tool you trust to restart. Keep browser sessions, remote endpoints, untrusted projects and persistent jobs direct.
 2. Close your agent. Choose **Connect tools and then Scan this PC**. Scanning reads supported configuration files and launches nothing.
-3. Review one entry. Select an idle timeout and choose **Connect** or **Upgrade** for an older launcher. Confirm the change. SleepyRAM backs up the file and uses a stable copy of this EXE under local app data.
+3. Review one entry. Select an idle timeout and choose **Connect** or **Upgrade** for a recognized older Python launcher. Confirm the change. SleepyRAM backs up the file and uses a stable copy of this EXE under local app data.
 4. Restart the agent and try one harmless request. The first compatible session learns the catalog. Later sessions can answer from the cache until a tool needs the server. Unsupported handshakes and subscriptions stay connected. A sleeping server wakes on demand.
 5. To undo, close the agent, scan again, choose **Restore** for that server, and reopen the agent. This restores its direct command and arguments. Formatting and comments can change. The backup retains the original file.
+
+## Update the Windows app
+
+Your dashboard and your connected tools can run different copies of SleepyRAM. A connection normally points to a copy in the local `bin` folder. Downloading a new dashboard leaves that connection as it was.
+
+1. Finish active jobs and close your coding agent. If Auto is running, choose **Stop Auto** in the old dashboard and wait for **Offline**. Close the dashboard and widget.
+2. [Check the new file](../README.md#verify), save it in a folder you plan to keep and update your shortcuts. Keep `--resume-local` on the Windows sign-in shortcut if you use one.
+3. Open the new app. Choose **Connect tools → Scan this PC** and check the button beside each tool you want to update.
+
+| Button | What to do |
+|---|---|
+| **Restore** | For a standard connection, note your idle setting. Choose **Restore**, confirm, then scan again. Select your idle setting and choose **Connect**. SleepyRAM installs a copy of the new app for this connection. |
+| **Upgrade** | This is an older Python launcher. [Review the migration steps](#upgrading-existing-python-gateways). |
+| **Connect** | This tool currently launches directly. Only connect it if you want SleepyRAM to manage it. |
+
+If you added custom options such as `--stateful` or `--cursor-ttl`, keep a private copy of the configuration. Restoring and reconnecting can drop those options. For a manually configured gateway, point its executable at the verified new file and preserve the arguments, environment and working directory. Leave disabled entries alone.
+
+Reopen the agent and try one harmless call. Check **Activity** to see the result. If you used Local Auto, choose **Controls → Start local** and check for **Online**. Keep older copies until you have checked every connection and shortcut. [Backup locations](#local-data)
 
 ## Upgrading existing Python gateways
 

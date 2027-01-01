@@ -2,6 +2,10 @@
 
 For the wider system measurements, see [Windows activity, simultaneous tool use, state retention, queue cost and resource controls](docs/workstation.md). The file tests below measure a single workload.
 
+## v0.1.4
+
+This version adds [checks for live lists and open sessions](docs/live-gateway-checks.md#v014). The 93.9% figure comes from the three paired runs on [v0.1.2](#v012). The one-minute history in the app records available system memory. It cannot tell you how much memory a specific tool would have used if it had stayed open.
+
 ## v0.1.3
 
 **Status checks.** We replayed the ages of 74 expired heartbeat files alongside one live test record. Across 31 alternating pairs after two warm-ups, median command time including process startup fell from 56.44 ms to 31.03 ms. Both builds showed only the live row. This measures one Windows PC with stale records. [Timings](docs/status-v0.1.3.json)

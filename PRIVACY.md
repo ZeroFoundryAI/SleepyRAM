@@ -1,14 +1,24 @@
 # What stays on your PC
 
+SleepyRAM can put a local server to sleep without sending usage reports. **Local Auto** works offline. **Auto + Codex** is optional and sends summary measurements through your signed-in Codex CLI. The tools you connect can still use the network.
+
+Keep configuration backups private. If you report a problem, describe what happened and include version numbers. Leave out personal folder names, screenshots with account details, keys and raw logs.
+
+## Performance history
+
 Local Auto history is off by default. When enabled, it records UTC time, sample counts, minimum available memory, peak CPU percentage, counts of protected and low-memory samples, nap requests, peak number of priority adjustments and gateway counts by state. Missing readings stay blank. The rotating weekday CSV files in `control/history` contain no program or tool names, process IDs, paths, prompts or arguments. They stay on the PC. Turning logging off stops future recording and retains earlier files.
 
-SleepyRAM runs locally. Scanning reads known agent settings. It does not start the servers it finds. When you approve a connection it saves a backup, installs a copy of the executable in local app data and edits the server entry. The agent launches the gateway on its next start. Refreshing a tool catalog runs the server you selected.
+## Tool settings and backups
+
+Scanning reads known agent settings. It does not start the servers it finds. When you approve a connection it saves a backup, installs a copy of the executable in local app data and edits the server entry. The agent launches the gateway on its next start. Refreshing a tool catalog runs the server you selected.
 
 Settings, backups, cached tool descriptions and status files stay under `%LOCALAPPDATA%\SleepyRAM` or an existing `PCGuvnah\sleepy` directory. A backup can contain credentials. Keep this directory private. Restore connected servers before removing the installed files.
 
-See [Windows local data](desktop/README.md#local-data) for the Rust build. In 0.1.1 the one-shot `/sleepyram` command and `advise` alias prepare a local request. Copying it puts it on your clipboard. The MCP prompt and tool return the request to the connected client. The client may send it to its provider. Only aggregate CPU, RAM, available GPU readings and job estimates appear in that request. No process names, IDs, paths, credentials or model responses are read into it.
+## Asking an agent for advice
 
-Use `advice-mcp` for a read-only connection. The full `mcp` server also offers resource reservations and server controls. Local Auto stays offline. **Auto + Codex** is a separate opt-in controller that sends aggregate measurements through your signed-in Codex CLI. The published v0.1.0 executable still uses that CLI for one-time advice. Backups can contain credentials. Keep them private.
+See [Windows local data](desktop/README.md#local-data) for the Rust build. Since v0.1.1 the one-shot `/sleepyram` command and `advise` alias prepare a local request. Copying it puts it on your clipboard. The MCP prompt and tool return the request to the connected client. The client may send it to its provider. Only aggregate CPU, RAM, available GPU readings and job estimates appear in that request. No process names, IDs, paths, credentials or model responses are read into it.
+
+Use `advice-mcp` for a read-only connection. The full `mcp` server also offers resource reservations and server controls. The published v0.1.0 executable still uses that CLI for one-time advice.
 
 Local VRAM release is optional and contacts local Ollama or ComfyUI endpoints. Jobs and third-party MCP tools run with your permissions and may use the network. Review them before connecting them.
 
