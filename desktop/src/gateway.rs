@@ -19,6 +19,34 @@ const LISTS: [(&str, &str); 4] = [
     ("prompts/list", "prompts"),
 ];
 
+// Private server notification. Handles and cursors belong to this child only.
+const HOLD: &str = "notifications/zerofoundry.ai/sleepyram/hold";
+
+#[derive(Default)]
+struct Holds {
+    keys: HashSet<(String, String)>,
+    overflow: bool,
+}
+impl Holds {
+    fn set(&mut self, scope: &str, key: &str, active: bool) {
+        if key.is_empty() || self.overflow {
+            return;
+        }
+        let pair = (scope.to_owned(), key.to_owned());
+        if !active {
+            self.keys.remove(&pair);
+        } else if key.len() > 4096 || self.keys.len() >= 256 && !self.keys.contains(&pair) {
+            // Never evict an active hold to make space for a new one.
+            self.overflow = true;
+        } else {
+            self.keys.insert(pair);
+        }
+    }
+    fn pinned(&self) -> bool {
+        self.overflow || !self.keys.is_empty()
+    }
+}
+
 enum Event {
     Agent(V, Vec<u8>),
     Server(u64, V, Vec<u8>),
@@ -234,6 +262,7 @@ struct Gateway {
     refresh_again: bool,
     list_id: String,
     pending: HashMap<String, V>,
+    holds: Holds,
     subscriptions: HashSet<String>,
     last: f64,
     last_nap: f64,
@@ -277,6 +306,7 @@ impl Gateway {
         self.list_id.clear();
         self.pending.clear();
         self.subscriptions.clear();
+        self.holds = Holds::default();
         self.last_beat = 0.;
         self.ready = false;
         self.page = 4;
@@ -446,6 +476,15 @@ impl Gateway {
     fn server(&mut self, v: V, line: &[u8]) -> Result<()> {
         let m = method(&v);
         if !m.is_empty() {
+            if m == HOLD && v.get("id").is_none() {
+                if let (Some(key), Some(active)) =
+                    (v["params"]["key"].as_str(), v["params"]["active"].as_bool())
+                {
+                    self.holds.set("handle", key, active);
+                    self.last = now();
+                }
+                return Ok(());
+            }
             if !self.direct && m == "notifications/tools/list_changed" {
                 if self.starting.is_some() || self.page < LISTS.len() {
                     self.refresh_again = true;
@@ -539,6 +578,14 @@ impl Gateway {
                         records.remove(p);
                     }
                 }
+                if LISTS.iter().any(|l| l.0 == op && r[l.1].is_array()) {
+                    if let Some(old) = q["cursor"].as_str() {
+                        self.holds.set(op, old, false);
+                    }
+                    if let Some(next) = r["nextCursor"].as_str() {
+                        self.holds.set(op, next, true);
+                    }
+                }
                 if LISTS.iter().any(|l| l.0 == op) && q["cursor"].is_null() {
                     if !r["nextCursor"].is_null() {
                         self.cat
@@ -603,7 +650,8 @@ impl Gateway {
             self.last_beat = 0.;
         }
         let busy = !self.pending.is_empty() || self.starting.is_some() || self.page < 4;
-        let stay = self.direct || self.stateful || !self.subscriptions.is_empty();
+        let stay =
+            self.direct || self.stateful || !self.subscriptions.is_empty() || self.holds.pinned();
         if self.child.is_some() && !busy && !stay && t >= self.held && t - self.last >= limit {
             self.stop()
         }
@@ -713,6 +761,7 @@ pub fn run(args: &[String]) -> Result<()> {
         refresh_again: false,
         list_id: String::new(),
         pending: HashMap::new(),
+        holds: Holds::default(),
         subscriptions: HashSet::new(),
         last: 0.,
         last_nap: now(),
@@ -752,6 +801,7 @@ pub fn run(args: &[String]) -> Result<()> {
             && g.pending.is_empty()
             && g.starting.is_none()
             && g.subscriptions.is_empty()
+            && !g.holds.pinned()
             && g.page == LISTS.len()
         {
             let remaining = ((g.last + g.idle).max(g.held) - now()).clamp(0., 2.);
@@ -768,7 +818,7 @@ pub fn run(args: &[String]) -> Result<()> {
                 if refresh {
                     return Err("Server closed during discovery".into());
                 }
-                if g.direct || g.stateful || !g.subscriptions.is_empty() {
+                if g.direct || g.stateful || !g.subscriptions.is_empty() || g.holds.pinned() {
                     break;
                 }
                 for q in g.pending.values().chain(g.queued.iter().map(|(v, _)| v)) {

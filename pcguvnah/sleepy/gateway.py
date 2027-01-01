@@ -266,6 +266,8 @@ class Child:
         self.generation = 0        # bumps on every start; stale replies are dropped
         self.stateful = False      # keep session state until the client disconnects
         self.stay_awake = False    # direct mode: connected for the agent's whole session
+        self.holds = set()
+        self.hold_overflow = False
         self.subscriptions = set() # live resources/subscribe URIs keep the server up
         self.expected_proto = None # the version promised to the agent from the catalog
         self.on_drift = None       # called when the live server answers differently
@@ -410,7 +412,18 @@ class Child:
                 await self.stop()
 
     def keep_up(self):
-        return self.stay_awake or self.stateful or bool(self.subscriptions)
+        return self.stay_awake or self.stateful or bool(self.subscriptions or self.holds) or self.hold_overflow
+
+    def set_hold(self, scope, key, active):
+        if not isinstance(key, str) or not key or self.hold_overflow:
+            return
+        pair = (scope, key)
+        if not active:
+            self.holds.discard(pair)
+        elif len(key.encode('utf8', 'surrogatepass')) > 4096 or (len(self.holds) >= 256 and pair not in self.holds):
+            self.hold_overflow = True  # stay connected instead of dropping a live hold
+        else:
+            self.holds.add(pair)
 
     async def nap(self, min_idle):
         """Stop now if idle long enough; used by PCGuvnah under memory pressure."""
@@ -432,6 +445,8 @@ class Child:
                 self.timer = None
             if not self.alive():
                 await self.stop()
+                self.holds.clear()
+                self.hold_overflow = False
                 self.subscriptions.clear()  # a new process has none
                 try:
                     await self.start()
@@ -455,7 +470,13 @@ class Child:
             if on_sent:
                 on_sent(rid)
             # Never retried: a submitted tool call may already have changed state.
-            return await self.request(method, params, token, rid)
+            result = await self.request(method, params, token, rid)
+            if method in ('tools/list',) + LISTS and isinstance(result, dict):
+                field = 'resourceTemplates' if method == 'resources/templates/list' else method.split('/')[0]
+                if isinstance(result.get(field), list):
+                    self.set_hold(method, params.get('cursor'), False)
+                    self.set_hold(method, result.get('nextCursor'), True)
+            return result
         except RPCError:
             raise
         except asyncio.CancelledError:
@@ -553,6 +574,14 @@ class Gateway:
 
     def forward_notification(self, child, msg):
         method = msg.get('method', '')
+        if method == 'notifications/zerofoundry.ai/sleepyram/hold':
+            params = msg.get('params')
+            if isinstance(params, dict) and isinstance(params.get('active'), bool) and isinstance(params.get('key'), str) and params['key']:
+                child.set_hold('handle', params['key'], params['active'])
+                if not child.active and child.alive() and not child.keep_up():
+                    child.last_call = time.time()
+                    child.arm_timer()
+            return
         if method == 'notifications/progress':
             token = (msg.get('params') or {}).get('progressToken')
             if token in child.progress.values():

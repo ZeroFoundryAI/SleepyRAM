@@ -36,6 +36,14 @@ def send(obj):
 def tool(msg):
     name = msg['params']['name']
     rid = msg['id']
+    if name in ('open_slow', 'close_handle'):
+        send({'method': 'notifications/zerofoundry.ai/sleepyram/hold',
+              'params': {'key': 'browser', 'active': name == 'open_slow'}})
+        if name == 'close_handle':
+            send({'id': rid, 'result': {'content': []}})
+            return
+        event('hold sent')
+        name = 'slow'
     if name == 'echo':
         send({'id': rid, 'result': {'content': [{'type': 'text', 'text': json.dumps(msg['params'].get('arguments'))}]}})
     elif name == 'ask':

@@ -370,3 +370,52 @@ def test_server_answering_a_different_version_fails_closed(tmp_path):
         s.close()
     cat = json.loads(next((tmp_path / 'catalogs').glob('*.json')).read_text())
     assert '2025-11-25' not in cat['handshakes']
+
+
+@pytest.fixture
+def live_lists(tmp_path, monkeypatch):
+    # Set SLEEPY_TEST_BINARY to exercise the Windows gateway with the same fixture.
+    binary = os.environ.get('SLEEPY_TEST_BINARY')
+    if binary:
+        original = gateway_argv
+        monkeypatch.setattr(sys.modules[__name__], 'gateway_argv',
+                            lambda idle, *extra: [binary, *original(idle, *extra)[4:]])
+    refresh(tmp_path)
+    catalog = next((tmp_path / 'catalogs').glob('*.json'))
+    data = json.loads(catalog.read_text())
+    data.pop('resources/list', None)  # force live pages instead of aggregated discovery
+    catalog.write_text(json.dumps(data))
+    s = Session(tmp_path, idle=1)
+    try:
+        init(s)
+        yield s
+    finally:
+        s.close()
+
+
+def test_live_cursor_pins_until_last_page(live_lists):
+    s = live_lists
+    page = s.call('resources/list')['result']
+    pid = s.pidfile.read_text()
+    (s.home / 'nap.json').write_text(json.dumps({'requested_at': time.time(), 'min_idle_seconds': 0}))
+    time.sleep(7)  # longer than the Python gateway's five-second minimum
+    assert s.child_alive()
+    last = s.call('resources/list', {'cursor': page['nextCursor']})['result']
+    assert last['resources'][0]['uri'] == 'fake://b'
+    assert s.pidfile.read_text() == pid
+    assert until(lambda: not s.child_alive())
+
+
+def test_handle_survives_cancel_without_tool_result(live_lists):
+    s = live_lists
+    s.send({'method': 'tools/call', 'id': 42, 'params': {'name': 'open_slow'}})
+    assert until(lambda: s.events.exists() and 'hold sent' in s.events.read_text())
+    pid = s.pidfile.read_text()
+    s.send({'method': 'notifications/cancelled', 'params': {'requestId': 42}})
+    assert until(lambda: 'cancelled' in s.events.read_text())
+    (s.home / 'nap.json').write_text(json.dumps({'requested_at': time.time(), 'min_idle_seconds': 0}))
+    time.sleep(7)  # longer than the Python gateway's five-second minimum
+    assert s.child_alive()
+    assert 'result' in s.call('tools/call', {'name': 'close_handle'})
+    assert s.pidfile.read_text() == pid
+    assert until(lambda: not s.child_alive())

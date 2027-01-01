@@ -76,7 +76,7 @@ The agent talks to a small gateway. The gateway starts the real server when need
 | Reopen a compatible session | The gateway can answer discovery from the saved catalog while the server sleeps. |
 | Call a tool | The gateway starts that server if necessary, forwards the request and returns the result. Subsequent calls can reuse the running process. |
 | Finish working | The server stays warm for the idle interval. The gateway remains available after the server exits. |
-| Use a session that needs a live connection | The gateway keeps the server connected. Some handshakes and subscriptions prevent sleeping. |
+| Use a session that needs a live connection | The gateway keeps the server connected. Some handshakes, subscriptions, [live pagination cursors and server holds](docs/session-holds.md) prevent sleeping. |
 
 **Activity** lets you tell the difference. *Working* means a request is in progress. *Idle* means the server is still in memory. *Connected* means the session needs to stay live. A sleeping server can still appear in your agent’s tool list.
 
