@@ -5,9 +5,12 @@
   <a href="https://github.com/ZeroFoundryAI/SleepyRAM/releases"><img alt="Release asset downloads" src="https://img.shields.io/github/downloads/ZeroFoundryAI/SleepyRAM/total?style=flat-square&amp;labelColor=0B4953&amp;color=53E0CF&amp;label=asset%20downloads"></a>
 </p>
 
-**4,348 MB down to 265 MB in our Windows test.** We ran 54 copies of a local MCP file server. One kept reading while SleepyRAM put the other 53 to sleep. Getting all 53 to answer again took 6.56 seconds, compared with 0.05 seconds when already running. [See the test and its limits](BENCHMARK.md#v020).
+Your tools stay listed while their servers sleep. Call a tool and SleepyRAM wakes its server automatically.
 
-SleepyRAM keeps your tools listed and starts each server again on demand. The default idle timer is ten minutes. Start with a tool that can safely restart.
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/sleepyram-summary.png">
+  <img src="docs/media/sleepyram-demo.gif" width="960" alt="SleepyRAM put 53 of 54 MCP file servers to sleep, freeing 4.08 GB while one kept working. All 53 answered again in 6.56 seconds.">
+</picture>
 
 **Did SleepyRAM help?** Click **Star** at the top of this repository to save it for later.
 
@@ -19,19 +22,9 @@ SleepyRAM keeps your tools listed and starts each server again on demand. The de
   <a href="desktop/README.md#update-the-windows-app">Upgrade</a> · <a href="CHANGELOG.md">Release notes</a> · <a href="https://github.com/ZeroFoundryAI/SleepyRAM/releases/latest/download/SleepyRAM-full-source.zip">Source code</a>
 </p>
 
-## Watch a tool sleep and wake
-
-<picture>
-  <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/sleep-wake-summary.gif">
-  <source media="(max-width: 600px)" srcset="docs/media/sleep-wake-phone.gif">
-  <img src="docs/media/sleep-wake.gif" alt="The test tool uses 10.2 MB, drops to 0 MB after five idle seconds, and uses 10.3 MB on the next call. SleepyRAM stays connected.">
-</picture>
-
-For this [Windows test](docs/live-gateway-checks.md#sleep-and-wake-replay), we set the timer to five seconds. The tool released 10.2 MB, then woke up to answer the next call.
-
 ## How much memory does it save?
 
-**4.08 GB in our Windows test.** We ran 54 local file servers on one PC. One kept reading files while the other 53 sat idle. Here's what happened with SleepyRAM v0.2.0.
+With 54 local MCP file servers on one PC, SleepyRAM v0.2.0 kept one busy server running and put 53 idle servers to sleep.
 
 | 54 file servers | Without SleepyRAM | With SleepyRAM |
 | --- | ---: | ---: |
@@ -41,6 +34,19 @@ For this [Windows test](docs/live-gateway-checks.md#sleep-and-wake-replay), we s
 The first call takes longer when a server has to start again. If all your tools stay busy, you may save nothing. In an [earlier eight-server test](BENCHMARK.md#v012), SleepyRAM used about 16 MB more.
 
 [How we measured it](BENCHMARK.md#v020) · [Earlier results](BENCHMARK.md#v013)
+
+<details>
+<summary>Watch a single tool sleep and wake</summary>
+
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/sleep-wake-summary.gif">
+  <source media="(max-width: 600px)" srcset="docs/media/sleep-wake-phone.gif">
+  <img src="docs/media/sleep-wake.gif" alt="The test tool uses 10.2 MB, drops to 0 MB after five idle seconds, and uses 10.3 MB on the next call. SleepyRAM stays connected.">
+</picture>
+
+[See the five-second idle setup](docs/live-gateway-checks.md#sleep-and-wake-replay)
+
+</details>
 
 ## What's new in v0.2.0?
 
@@ -69,7 +75,7 @@ In this simulation, 42 servers went to sleep and 12 stayed awake to finish work.
 
 ## Try it with one tool
 
-Start with a read-only file server your agent already uses. Keep remote tools connected directly. Do the same for browser tabs, signed-in sessions and unfinished jobs that a restart could interrupt.
+The default idle timer is ten minutes. Start with a read-only file server your agent already uses. Keep remote tools connected directly. Do the same for browser tabs, signed-in sessions and unfinished jobs that a restart could interrupt.
 
 1. Ask your agent to read a small file. Check the answer, then close the agent.
 2. Open [SleepyRAM](#verify) and choose **Connect tools → Scan this PC**. Scanning reads settings without starting any tools.

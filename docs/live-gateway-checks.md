@@ -15,7 +15,7 @@ The following checks passed with the rebuilt v0.1.4 Windows executable and the P
 
 ### Sleep and wake replay
 
-The [README animation](../README.md#watch-a-tool-sleep-and-wake) illustrates a separate run of the Windows executable with the repository's [echo test server](../tests/sleepy_fixtures/fake_server.py). The tool answered `hello`, exited after about 5.1 seconds with a five-second idle setting, then restarted and answered `again` on the same gateway connection.
+The [single-tool animation](media/sleep-wake.gif) illustrates a separate run of the Windows executable with the repository's [echo test server](../tests/sleepy_fixtures/fake_server.py). The tool answered `hello`, exited after about 5.1 seconds with a five-second idle setting, then restarted and answered `again` on the same gateway connection.
 
 The bar shows the test server's private memory after each reply, 9.7 and 9.8 MiB. Zero means the server process had exited. The gateway stayed running and is excluded from the bar. The animation illustrates those observations, with pauses for readability. The normal idle setting is ten minutes.
 
