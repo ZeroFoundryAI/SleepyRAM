@@ -122,3 +122,15 @@ Across 24 matched 12-request warm batches, median time was 569 ms pooled and 935
 The Windows release tested here has SHA-256 `f1de48195e36f80a13cd2da2ffdb025461577c4358e3008993c5151bacb46405`. The separate-gateway comparison for the pool used `66aaa40802f78ac6fa420fdab298818dc1fa737221d87d4005b762a0dac6446d`.
 
 [Earlier Python results](docs/python-benchmark.md)
+
+## Compare releases
+
+One Windows PC, 54 file servers, one active, a 20-second idle timer and up to six returning requests in flight. Memory includes the gateways. Times cover all 53 returning replies. Values below use decimal MB, rounded to the nearest MB.
+
+| Release | Pairs | Direct MB | Managed MB | Already running | After sleep |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [v0.1.2](#v012) | 3 | 4,275 | 259 | 0.033 s | 7.89 s |
+| [v0.1.3](#v013) | 1 | 4,280 | 259 | 0.036 s | 6.88 s |
+| [v0.2.0](#v020) | 3 | 4,348 | 265 | 0.05 s | 6.56 s |
+
+Three-pair rows are medians. The single pair is a spot check. These tests ran at different times, so the differences cannot establish a version speedup. v0.1.4 reused earlier memory results and has no independent row. For a useful comparison on your PC, alternate run order, use the same tools and input, and verify every answer.

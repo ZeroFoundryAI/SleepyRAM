@@ -1,0 +1,34 @@
+name: Share a memory test
+description: Report a gain, no change or extra overhead on your PC.
+title: "[Memory test] "
+body:
+  - type: markdown
+    attributes:
+      value: This report is public. Use rounded measurements only. Omit logs, screenshots, paths, credentials and file contents.
+  - type: input
+    id: versions
+    attributes:
+      label: SleepyRAM version, Windows version and client
+    validations:
+      required: true
+  - type: textarea
+    id: workload
+    attributes:
+      label: Which tools ran and how many slept?
+      description: Include public package versions, active and idle counts, and the idle timer.
+    validations:
+      required: true
+  - type: textarea
+    id: memory
+    attributes:
+      label: What changed?
+      description: Compare the same workload before and after sleep. Give units, measurement method and whether you included gateway memory.
+    validations:
+      required: true
+  - type: textarea
+    id: wake
+    attributes:
+      label: What happened on the next call?
+      description: Include elapsed time if available and whether the reply and session state were correct.
+    validations:
+      required: true

@@ -2,11 +2,16 @@
 
 <p align="center">
   <a href="https://github.com/ZeroFoundryAI/SleepyRAM/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/ZeroFoundryAI/SleepyRAM?style=flat-square&amp;labelColor=0B4953&amp;color=53E0CF&amp;label=release"></a>
-  <a href="https://www.star-history.com/#ZeroFoundryAI/SleepyRAM&amp;Date"><img alt="GitHub stars" src="https://img.shields.io/github/stars/ZeroFoundryAI/SleepyRAM?style=flat-square&amp;labelColor=0B4953&amp;color=C3B9FF&amp;label=stars"></a>
   <a href="https://github.com/ZeroFoundryAI/SleepyRAM/releases"><img alt="Release asset downloads" src="https://img.shields.io/github/downloads/ZeroFoundryAI/SleepyRAM/total?style=flat-square&amp;labelColor=0B4953&amp;color=53E0CF&amp;label=asset%20downloads"></a>
 </p>
 
-**SleepyRAM frees up RAM when your coding tools sit idle.** It closes local MCP servers after ten quiet minutes and starts them again the next time your agent needs them. Your tools stay in the list.
+**4,348 MB down to 265 MB in our Windows test.** We ran 54 copies of a local MCP file server. One kept reading while SleepyRAM put the other 53 to sleep. Getting all 53 to answer again took 6.56 seconds, compared with 0.05 seconds when already running. [See the test and its limits](BENCHMARK.md#v020).
+
+SleepyRAM keeps your tools listed and starts each server again on demand. The default idle timer is ten minutes. Start with a tool that can safely restart.
+
+**Did SleepyRAM help?** Click **Star** at the top of this repository to save it for later.
+
+[Check compatibility](docs/compatibility.md) · [Compare versions](BENCHMARK.md#compare-releases) · [Share your results](https://github.com/ZeroFoundryAI/SleepyRAM/issues/new?template=memory-report.yml)
 
 <p align="center">
   <a href="https://github.com/ZeroFoundryAI/SleepyRAM/releases/latest/download/SleepyRAM.exe"><img src="docs/media/windows.png" width="262" alt="Download SleepyRAM.exe for Windows x64"></a><br>
@@ -104,7 +109,7 @@ Local Auto works offline. You choose whether to record performance history. Sett
 
 Did your tool wake up and finish the request? [Share your result](https://github.com/ZeroFoundryAI/SleepyRAM/issues/2) with the client, server, SleepyRAM version and what happened. Leave out private paths, logs and configuration files.
 
-[Report a bug](https://github.com/ZeroFoundryAI/SleepyRAM/issues/new) · [Contribute a fix](CONTRIBUTING.md) · [Track stars](https://www.star-history.com/#ZeroFoundryAI/SleepyRAM&Date)
+[Report a bug](https://github.com/ZeroFoundryAI/SleepyRAM/issues/new) · [Contribute a fix](CONTRIBUTING.md)
 
 For release notifications, choose **Watch → Custom → Releases**.
 

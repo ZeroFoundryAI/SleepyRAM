@@ -247,7 +247,46 @@ enum Event {
     Sample(V),
     Done(String, Result<V>),
 }
+// Require consecutive samples of the same live gateway. A replay, a missing
+// heartbeat or an already sleeping server cannot trigger this suggestion.
+fn observed_sleep(before: &V, after: &V) -> bool {
+    before["rows"].as_array().is_some_and(|rows| {
+        rows.iter().any(|old| {
+            matches!(old["state"].as_str(), Some("awake" | "busy"))
+                && old["mib"].as_f64().is_some_and(|m| m > 0.)
+                && old["id"].as_u64().is_some()
+                && after["rows"].as_array().is_some_and(|next| {
+                    next.iter().any(|new| {
+                        new["state"] == "asleep"
+                            && new["mib"].as_f64() == Some(0.)
+                            && ["id", "server", "client"]
+                                .iter()
+                                .all(|k| new[*k] == old[*k])
+                    })
+                })
+        })
+    })
+}
+fn star_preference() -> Result<std::path::PathBuf> {
+    Ok(root()?.join("star-dismissed.json"))
+}
+#[test]
+fn star_requires_observed_sleep() {
+    let live =
+        json!({"rows":[{"id":12,"state":"busy","mib":4.0,"server":"files","client":"editor"}]});
+    let mut asleep = live.clone();
+    asleep["rows"][0]["state"] = json!("asleep");
+    asleep["rows"][0]["mib"] = json!(0);
+    assert!(observed_sleep(&live, &asleep));
+    assert!(!observed_sleep(&asleep, &asleep));
+    assert!(!observed_sleep(&live, &json!({})));
+    assert!(!observed_sleep(&json!({}), &asleep));
+    asleep["rows"][0]["id"] = json!(13);
+    assert!(!observed_sleep(&live, &asleep));
+}
 struct App {
+    star_ready: bool,
+    star_hidden: bool,
     sleep: TextureHandle,
     wake: TextureHandle,
     icon: TextureHandle,
@@ -304,6 +343,8 @@ impl App {
             });
         }
         Self {
+            star_ready: false,
+            star_hidden: demo || widget || star_preference().map_or(true, |p| p.exists()),
             sleep: load(ctx, include_bytes!("../ui/assets/idle.webp"), "Asleep"),
             wake: load(ctx, include_bytes!("../ui/assets/awake.webp"), "Awake"),
             icon: load(ctx, include_bytes!("../ui/assets/sleepyram.ico"), "Icon"),
@@ -399,7 +440,12 @@ impl App {
     fn poll(&mut self) {
         while let Ok(evt) = self.rx.try_recv() {
             match evt {
-                Event::Sample(v) => self.data = v,
+                Event::Sample(v) => {
+                    if !self.star_hidden && !self.star_ready {
+                        self.star_ready = observed_sleep(&self.data, &v);
+                    }
+                    self.data = v;
+                }
                 Event::Done(cmd, r) => {
                     self.busy = false;
                     match r {
@@ -1362,6 +1408,36 @@ impl App {
             }
         } else if self.tab == 3 {
             heading(ui, "Behind the scenes.");
+            if self.star_ready && !self.star_hidden && !self.demo {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label("A tool went to sleep. Finding SleepyRAM useful?");
+                    let open = ui.link("Star on GitHub").clicked();
+                    let hide = ui.button("Dismiss").clicked();
+                    if open || hide {
+                        if open
+                            && !std::env::var_os("SystemRoot").is_some_and(|dir| {
+                                std::process::Command::new(
+                                    std::path::PathBuf::from(dir).join("explorer.exe"),
+                                )
+                                .arg("https://github.com/ZeroFoundryAI/SleepyRAM")
+                                .spawn()
+                                .is_ok()
+                            })
+                        {
+                            self.message = "Could not open GitHub.".into();
+                            return;
+                        }
+                        self.star_hidden = true;
+                        if star_preference()
+                            .and_then(|p| save(&p, &json!(true)))
+                            .is_err()
+                        {
+                            self.message =
+                                "Hidden for this session. Could not save your preference.".into();
+                        }
+                    }
+                });
+            }
             ui.horizontal_wrapped(|ui| {
                 for (k, key) in [
                     ("Saved Auto", "mode"),

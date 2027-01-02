@@ -77,3 +77,7 @@ Public results are limited to reproducible methods, software versions and numeri
 This checkout uses an allowlist in .gitignore. The publisher runs `python -m pcguvnah.privacy` to check staged content and reachable history for unexpected file types, common identifiers, credentials and unexpected commit attribution. The identity check is specific to the Zero Foundry publication branch. Contributors should use their own public aliases and no-reply addresses, never impersonate the publisher. Git hooks are local to a checkout.
 
 Pattern checks cannot recognize every personal name, private business detail or secret. Review the actual diff, messages and metadata before publishing. Keep direct support correspondence private.
+
+## Optional GitHub link in source builds
+
+After the dashboard sees a running tool go to sleep, Controls can offer a link to the repository. Opening it uses your browser. You decide whether to star the project on GitHub. Opening or dismissing the link saves only a local preference in `star-dismissed.json`. The app sends no star or click report.

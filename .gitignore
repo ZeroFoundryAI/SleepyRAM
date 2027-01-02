@@ -92,3 +92,6 @@
 !/docs/media/sleep-wake.gif
 !/docs/media/sleep-wake-phone.gif
 !/docs/media/sleep-wake-summary.gif
+!/docs/compatibility.md
+!/.github/ISSUE_TEMPLATE/
+!/.github/ISSUE_TEMPLATE/memory-report.yml
